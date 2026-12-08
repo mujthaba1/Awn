@@ -1,0 +1,33 @@
+@'
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Environment and secrets
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Local database
+database/*.db
+database/*.sqlite
+database/*.sqlite3
+
+# Uploaded user content
+uploads/incidents/*
+!uploads/incidents/.gitkeep
+
+# Model files
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# Editor and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+'@ | Set-Content -Encoding UTF8 .gitignore
