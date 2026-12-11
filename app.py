@@ -34,7 +34,8 @@ from database import (
 )
 from auth import register_user, login_user, set_user_role
 
-from datetime import datetime
+from datetime import datetime, date
+
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -59,14 +60,18 @@ if "registration_success" not in st.session_state:
 if "registration_error" not in st.session_state:
     st.session_state.registration_error = ""
 
-from datetime import datetime
-
 def format_display_date(value):
     if not value:
         return ""
 
     try:
-        return datetime.fromisoformat(str(value)).strftime("%d/%m/%Y")
+        if isinstance(value, (datetime, date)):
+            return value.strftime("%d/%m/%Y")
+
+        return datetime.fromisoformat(
+            str(value)
+        ).strftime("%d/%m/%Y")
+
     except (ValueError, TypeError):
         return str(value)
     
@@ -1287,10 +1292,18 @@ def show_handler_dashboard():
             "Follow-up action required?"
         )
 
-        follow_up_date = st.text_input(
-            "Follow-up Date (YYYY-MM-DD)",
-            placeholder="Optional"
-        )
+        follow_up_date = None
+
+        if follow_up_required:
+            follow_up_date = st.date_input(
+                "Follow-up Date",
+                value=None,
+                format="DD/MM/YYYY",
+                key=f"follow_up_date_{incident_id}"
+            )
+
+            if follow_up_date:
+                follow_up_date = follow_up_date.strftime("%Y-%m-%d")
 
         submitted = st.form_submit_button(
             "Save Officer Response",
@@ -1315,7 +1328,7 @@ def show_handler_dashboard():
                     materials_used=materials_used,
                     assigned_team=assigned_team,
                     follow_up_required=follow_up_required,
-                    follow_up_date=follow_up_date.strip()
+                    follow_up_date=follow_up_date
                 )
 
                 st.session_state["handler_update_success"] = (
@@ -1342,7 +1355,7 @@ def show_handler_dashboard():
                 f"{update['officer_name']} | "
                 f"{update['previous_status']} → "
                 f"{update['new_status']} | "
-                f"{update['created_at']}"
+                f"{format_display_date(update['created_at'])}"
             )
 
             with st.expander(update_title):
@@ -1395,7 +1408,7 @@ def show_handler_dashboard():
                 if update["follow_up_date"]:
                     st.write(
                         "**Follow-up Date:** "
-                        + update["follow_up_date"]
+                        + format_display_date(update["follow_up_date"])
                     )
 
     else:
