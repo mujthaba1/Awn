@@ -5,15 +5,38 @@ import uuid
 from pathlib import Path
 from streamlit_geolocation import streamlit_geolocation
 
+from io import BytesIO
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+    Image as PDFImage
+)
+
 from database import (
     init_db,
     get_connection,
     create_incident,
     get_user_incidents,
     get_all_incidents,
-    update_incident_status
+    update_incident_status,
+    record_incident_update,
+    get_incident_updates
 )
 from auth import register_user, login_user, set_user_role
+
+from datetime import datetime
+
+BASE_DIR = Path(__file__).resolve().parent
 
 # --------------------------------------------------
 # APPLICATION CONFIGURATION
@@ -290,7 +313,7 @@ def show_incident_details(incident):
     st.write(incident["description"] or "No description provided.")
 
     st.markdown("**Date Submitted**")
-    st.write(incident["created_at"])
+    st.write(format_display_date(incident["created_at"]))
 
     latitude = incident["latitude"]
     longitude = incident["longitude"]
@@ -719,7 +742,7 @@ def show_user_dashboard():
                         )
 
                         st.caption(
-                            incident["created_at"]
+                            format_display_date(incident["created_at"])
                         )
 
                         st.write(
@@ -783,12 +806,249 @@ def show_user_dashboard():
 # INCIDENT HANDLER DASHBOARD
 # --------------------------------------------------
 
+
+def generate_incident_pdf(incident, updates):
+
+    buffer = BytesIO()
+
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=18 * mm,
+        leftMargin=18 * mm,
+        topMargin=18 * mm,
+        bottomMargin=18 * mm
+    )
+
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle(
+        "AwnTitle",
+        parent=styles["Title"],
+        alignment=TA_CENTER,
+        fontSize=20,
+        spaceAfter=8
+    )
+
+    heading_style = ParagraphStyle(
+        "AwnHeading",
+        parent=styles["Heading2"],
+        spaceBefore=12,
+        spaceAfter=6
+    )
+
+    body_style = styles["BodyText"]
+
+    def safe_text(value):
+        return escape(str(value or "Not provided")).replace(
+            "\n", "<br/>"
+        )
+
+    story = []
+
+    story.append(Paragraph("AWN", title_style))
+    story.append(
+        Paragraph("Environmental Incident Report", heading_style)
+    )
+
+    story.append(Paragraph(
+        f"<b>Incident Reference:</b> "
+        f"#{incident['incident_id']}",
+        body_style
+    ))
+
+    story.append(Paragraph(
+        f"<b>Exported:</b> "
+        f"{format_display_date(datetime.now().isoformat())}",
+        body_style
+    ))
+
+    story.append(Spacer(1, 12))
+
+    story.append(Paragraph("Incident Information", heading_style))
+
+    incident_data = [
+        ["Field", "Details"],
+        ["Reporter", safe_text(incident["reporter"])],
+        ["Email", safe_text(incident["reporter_email"])],
+        ["Category", safe_text(incident["category"])],
+        ["Risk Level", safe_text(incident["risk_level"])],
+        ["Status", safe_text(incident["status"])],
+        ["Date Submitted", safe_text(
+            format_display_date(incident["created_at"])
+        )],
+        ["Description", safe_text(incident["description"])]
+    ]
+
+    incident_table = Table(
+        incident_data,
+        colWidths=[42 * mm, 132 * mm]
+    )
+
+    incident_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F2937")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("PADDING", (0, 0), (-1, -1), 7)
+    ]))
+
+    story.append(incident_table)
+
+    # Location
+    story.append(Paragraph("Incident Location", heading_style))
+
+    latitude = incident["latitude"]
+    longitude = incident["longitude"]
+
+    if latitude is not None and longitude is not None:
+
+        maps_url = (
+            f"https://www.google.com/maps/search/?api=1"
+            f"&query={latitude},{longitude}"
+        )
+
+        story.append(Paragraph(
+            f"Coordinates: {latitude}, {longitude}",
+            body_style
+        ))
+
+        story.append(Paragraph(
+            f'<link href="{maps_url}" color="blue">'
+            f'Open incident location in Google Maps</link>',
+            body_style
+        ))
+
+    else:
+        story.append(Paragraph(
+            "Location not recorded.",
+            body_style
+        ))
+
+    # Photograph
+    story.append(Paragraph("Reported Photograph", heading_style))
+
+    image_path = incident["image_path"]
+
+    if image_path:
+
+        full_image_path = BASE_DIR / image_path
+
+        if full_image_path.exists():
+
+            photo = PDFImage(str(full_image_path))
+            photo._restrictSize(160 * mm, 90 * mm)
+
+            story.append(photo)
+
+        else:
+            story.append(Paragraph(
+                "Photograph file could not be found.",
+                body_style
+            ))
+
+    else:
+        story.append(Paragraph(
+            "No photograph available.",
+            body_style
+        ))
+
+    # Officer response history
+    story.append(Paragraph("Officer Response History", heading_style))
+
+    if updates:
+
+        for update in updates:
+
+            story.append(Paragraph(
+                f"Update #{update['update_id']} - "
+                f"{safe_text(update['officer_name'])}",
+                styles["Heading3"]
+            ))
+
+            story.append(Paragraph(
+                f"<b>Date:</b> {safe_text(update['created_at'])}",
+                body_style
+            ))
+
+            story.append(Paragraph(
+                f"<b>Status:</b> "
+                f"{safe_text(update['previous_status'])} "
+                f"→ {safe_text(update['new_status'])}",
+                body_style
+            ))
+
+            fields = [
+                ("Officer Comments", "officer_comments"),
+                ("Observations", "observations"),
+                ("Actions Taken", "actions_taken"),
+                ("Corrective Measures", "corrective_measures"),
+                ("Materials Used", "materials_used"),
+                ("Assigned Team", "assigned_team")
+            ]
+
+            for label, field in fields:
+
+                value = update[field]
+
+                if value:
+                    story.append(Paragraph(
+                        f"<b>{label}:</b> {safe_text(value)}",
+                        body_style
+                    ))
+
+            story.append(Paragraph(
+                f"<b>Follow-up Required:</b> "
+                f"{'Yes' if update['follow_up_required'] else 'No'}",
+                body_style
+            ))
+
+            if update["follow_up_date"]:
+                story.append(Paragraph(
+                    f"<b>Follow-up Date:</b> "
+                    f"{safe_text(update['follow_up_date'])}",
+                    body_style
+                ))
+
+            story.append(Spacer(1, 10))
+
+    else:
+        story.append(Paragraph(
+            "No officer response updates have been recorded.",
+            body_style
+        ))
+
+    story.append(Spacer(1, 15))
+
+    story.append(Paragraph(
+        "Generated by Awn - Together for a Cleaner Al Dhafra.",
+        styles["Italic"]
+    ))
+
+    doc.build(story)
+
+    buffer.seek(0)
+
+    return buffer.getvalue()
+
+
+
 def show_handler_dashboard():
 
+    # Display confirmation after a successful update and rerun.
+    update_message = st.session_state.pop(
+        "handler_update_success",
+        None
+    )
+
     show_header(
-        "Operations Dashboard",
+        "Response Officer Dashboard",
         "Review environmental reports and manage incident responses."
     )
+
+    if update_message:
+        st.success(update_message)
 
     with get_connection() as conn:
 
@@ -815,11 +1075,14 @@ def show_handler_dashboard():
             SELECT
                 i.incident_id,
                 u.name AS reporter,
+                u.email AS reporter_email,
                 i.category,
                 i.risk_level,
                 i.status,
                 i.description,
                 i.image_path,
+                i.latitude,
+                i.longitude,
                 i.created_at
             FROM incidents i
             JOIN users u ON i.user_id = u.user_id
@@ -827,14 +1090,16 @@ def show_handler_dashboard():
             """
         ).fetchall()
 
+    # Dashboard metrics
     col1, col2, col3 = st.columns(3)
 
-    col1.metric("Total Reports", total)
-    col2.metric("Pending Reports", pending)
-    col3.metric("Resolved Reports", resolved)
+    col1.metric("Total Incidents", total)
+    col2.metric("Pending Incidents", pending)
+    col3.metric("Resolved Incidents", resolved)
 
     st.divider()
-    st.subheader("Incoming Reports")
+
+    st.subheader("Incoming Incidents")
 
     if not incidents:
         st.info("No environmental reports have been submitted yet.")
@@ -843,12 +1108,14 @@ def show_handler_dashboard():
     st.dataframe(
         [
             {
-                "Report ID": row["incident_id"],
+                "Incident ID": row["incident_id"],
                 "Reporter": row["reporter"],
                 "Category": row["category"],
                 "Risk": row["risk_level"],
                 "Status": row["status"],
-                "Submitted": row["created_at"]
+                "Submitted": format_display_date(
+                    row["created_at"]
+                )
             }
             for row in incidents
         ],
@@ -857,36 +1124,109 @@ def show_handler_dashboard():
     )
 
     st.divider()
-    st.subheader("Update Report Status")
 
-    incident_ids = [
-        row["incident_id"] for row in incidents
-    ]
+    st.subheader("Incident Details")
 
-    selected_id = st.selectbox(
-        "Select report",
-        incident_ids
+    incident_options = {
+        (
+            f"Incident #{row['incident_id']} - "
+            f"{row['category']} - {row['reporter']}"
+        ): row
+        for row in incidents
+    }
+
+    selected_label = st.selectbox(
+        "Select an incident",
+        list(incident_options.keys())
     )
 
-    selected_incident = next(
-        row for row in incidents
-        if row["incident_id"] == selected_id
+    selected_incident = incident_options[selected_label]
+    incident_id = selected_incident["incident_id"]
+
+    # Reporter information
+    col1, col2 = st.columns(2)
+
+    col1.write("**Reporter**")
+    col1.write(selected_incident["reporter"])
+
+    col2.write("**Reporter Email**")
+    col2.write(selected_incident["reporter_email"])
+
+    col1, col2 = st.columns(2)
+
+    col1.write("**Category**")
+    col1.write(selected_incident["category"])
+
+    col2.write("**Risk Level**")
+    col2.write(selected_incident["risk_level"])
+
+    col1, col2 = st.columns(2)
+
+    col1.write("**Current Status**")
+    col1.write(selected_incident["status"])
+
+    col2.write("**Date Submitted**")
+    col2.write(
+        format_display_date(selected_incident["created_at"])
     )
 
+    st.write("**Description**")
     st.write(
-        f"**Reporter:** {selected_incident['reporter']}"
+        selected_incident["description"]
+        or "No description provided."
     )
-    st.write(
-        f"**Category:** {selected_incident['category']}"
-    )
-    st.write(
-        f"**Description:** {selected_incident['description']}"
-    )
+
+    # Incident photograph
+    st.divider()
+    st.write("**Reported Photograph**")
 
     image_path = selected_incident["image_path"]
 
-    if image_path and Path(image_path).exists():
-        st.image(image_path, caption="Reported photograph")
+    if image_path:
+
+        full_image_path = BASE_DIR / image_path
+
+        if full_image_path.exists():
+            st.image(
+                str(full_image_path),
+                use_container_width=True
+            )
+        else:
+            st.warning("Incident photograph could not be found.")
+
+    else:
+        st.info("No photograph available.")
+
+    # Incident location
+    st.divider()
+    st.write("**Incident Location**")
+
+    latitude = selected_incident["latitude"]
+    longitude = selected_incident["longitude"]
+
+    if latitude is not None and longitude is not None:
+
+        google_maps_url = (
+            f"https://www.google.com/maps/search/?api=1"
+            f"&query={latitude},{longitude}"
+        )
+
+        st.link_button(
+            "Open Incident Location in Google Maps",
+            google_maps_url
+        )
+
+    else:
+        st.info("No incident location was recorded.")
+
+    # Officer response form
+    st.divider()
+    st.subheader("Record Officer Response")
+
+    st.caption(
+        "Record your findings and actions. Each submission "
+        "will be retained in the incident activity history."
+    )
 
     statuses = [
         "Submitted",
@@ -899,31 +1239,186 @@ def show_handler_dashboard():
 
     current_status = selected_incident["status"]
 
-    new_status = st.selectbox(
-        "New status",
-        statuses,
-        index=(
-            statuses.index(current_status)
-            if current_status in statuses
-            else 0
-        ),
-        key=f"status_{selected_id}"
+    current_index = (
+        statuses.index(current_status)
+        if current_status in statuses
+        else 0
     )
 
-    if st.button("Update Report Status"):
+    with st.form(key=f"response_form_{incident_id}"):
 
-        with get_connection() as conn:
-            conn.execute(
-                """
-                UPDATE incidents
-                SET status = ?
-                WHERE incident_id = ?
-                """,
-                (new_status, selected_id)
+        new_status = st.selectbox(
+            "Incident Status",
+            statuses,
+            index=current_index
+        )
+
+        officer_comments = st.text_area(
+            "Officer Comments",
+            placeholder="General comments about this incident..."
+        )
+
+        observations = st.text_area(
+            "Observations",
+            placeholder="What did you observe during inspection?"
+        )
+
+        actions_taken = st.text_area(
+            "Actions Taken",
+            placeholder="What actions were performed?"
+        )
+
+        corrective_measures = st.text_area(
+            "Corrective Measures",
+            placeholder="What measures were taken to address the incident?"
+        )
+
+        materials_used = st.text_input(
+            "Materials / Equipment Used",
+            placeholder="e.g. Protective equipment, absorbents, cleanup tools"
+        )
+
+        assigned_team = st.text_input(
+            "Assigned Team / Department",
+            placeholder="Name of the response team or department"
+        )
+
+        follow_up_required = st.checkbox(
+            "Follow-up action required?"
+        )
+
+        follow_up_date = st.text_input(
+            "Follow-up Date (YYYY-MM-DD)",
+            placeholder="Optional"
+        )
+
+        submitted = st.form_submit_button(
+            "Save Officer Response",
+            type="primary",
+            use_container_width=True
+        )
+
+        if submitted:
+
+            officer = st.session_state.user
+
+            try:
+
+                record_incident_update(
+                    incident_id=incident_id,
+                    officer_id=officer["user_id"],
+                    new_status=new_status,
+                    officer_comments=officer_comments,
+                    observations=observations,
+                    actions_taken=actions_taken,
+                    corrective_measures=corrective_measures,
+                    materials_used=materials_used,
+                    assigned_team=assigned_team,
+                    follow_up_required=follow_up_required,
+                    follow_up_date=follow_up_date.strip()
+                )
+
+                st.session_state["handler_update_success"] = (
+                    f"Incident #{incident_id} updated successfully. "
+                    f"New status: {new_status}."
+                )
+
+                st.rerun()
+
+            except (ValueError, PermissionError) as error:
+                st.error(str(error))
+
+    # Incident activity history
+    st.divider()
+    st.subheader("Incident Activity History")
+
+    updates = get_incident_updates(incident_id)
+
+    if updates:
+
+        for update in updates:
+
+            update_title = (
+                f"{update['officer_name']} | "
+                f"{update['previous_status']} → "
+                f"{update['new_status']} | "
+                f"{update['created_at']}"
             )
 
-        st.success("Report status updated.")
-        st.rerun()
+            with st.expander(update_title):
+
+                st.write("**Officer Comments**")
+                st.write(
+                    update["officer_comments"]
+                    or "No comments recorded."
+                )
+
+                st.write("**Observations**")
+                st.write(
+                    update["observations"]
+                    or "Not recorded."
+                )
+
+                st.write("**Actions Taken**")
+                st.write(
+                    update["actions_taken"]
+                    or "Not recorded."
+                )
+
+                st.write("**Corrective Measures**")
+                st.write(
+                    update["corrective_measures"]
+                    or "Not recorded."
+                )
+
+                st.write("**Materials / Equipment Used**")
+                st.write(
+                    update["materials_used"]
+                    or "Not recorded."
+                )
+
+                st.write("**Assigned Team**")
+                st.write(
+                    update["assigned_team"]
+                    or "Not recorded."
+                )
+
+                st.write(
+                    "**Follow-up Required:** "
+                    + (
+                        "Yes"
+                        if update["follow_up_required"]
+                        else "No"
+                    )
+                )
+
+                if update["follow_up_date"]:
+                    st.write(
+                        "**Follow-up Date:** "
+                        + update["follow_up_date"]
+                    )
+
+    else:
+        st.info("No officer response updates have been recorded.")
+
+    # PDF export
+    st.divider()
+    st.subheader("Export Incident Report")
+
+    incident_data = dict(selected_incident)
+
+    pdf_data = generate_incident_pdf(
+        incident_data,
+        updates
+    )
+
+    st.download_button(
+        label="Download Incident Report (PDF)",
+        data=pdf_data,
+        file_name=f"Awn_Incident_{incident_id}.pdf",
+        mime="application/pdf",
+        use_container_width=True
+    )
 
 
 # --------------------------------------------------
@@ -937,6 +1432,14 @@ def show_admin_dashboard():
         "Manage platform users, roles and overall activity.",
         show_role=True
     )
+
+    update_message = st.session_state.pop(
+    "handler_update_success",
+    None
+    )
+
+    if update_message:
+        st.success(update_message)
 
     with get_connection() as conn:
 

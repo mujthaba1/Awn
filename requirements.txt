@@ -1,0 +1,5 @@
+streamlit
+bcrypt
+streamlit-geolocation
+reportlab
+Pillow
