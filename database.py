@@ -1,3 +1,4 @@
+
 import sqlite3
 from pathlib import Path
 
@@ -7,17 +8,14 @@ DB_PATH = DB_DIR / "awn.db"
 
 DB_DIR.mkdir(exist_ok=True)
 
-
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
-
 def init_db():
     with get_connection() as conn:
-
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS users (
             user_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -25,6 +23,7 @@ def init_db():
             email TEXT NOT NULL UNIQUE,
             password_hash BLOB NOT NULL,
             points INTEGER DEFAULT 0,
+            role TEXT NOT NULL DEFAULT 'user',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
 
@@ -76,6 +75,115 @@ def init_db():
         );
         """)
 
+        # Migrate existing databases without deleting existing users.
+        columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(users)").fetchall()
+        }
+
+        if "role" not in columns:
+            conn.execute(
+                "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'"
+            )
+
+        # Normalise any missing or invalid roles.
+        conn.execute("""
+            UPDATE users
+            SET role = 'user'
+            WHERE role IS NULL
+               OR role NOT IN ('user', 'admin', 'handler')
+        """)
+
+def create_incident(
+    user_id,
+    category,
+    description,
+    latitude,
+    longitude,
+    risk_level,
+    image_path
+):
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO incidents (
+                user_id,
+                category,
+                description,
+                latitude,
+                longitude,
+                risk_level,
+                image_path
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                category,
+                description,
+                latitude,
+                longitude,
+                risk_level,
+                image_path
+            )
+        )
+
+        return cursor.lastrowid
+
+
+def get_user_incidents(user_id):
+    with get_connection() as conn:
+        return conn.execute(
+            """
+            SELECT *
+            FROM incidents
+            WHERE user_id = ?
+            ORDER BY created_at DESC
+            """,
+            (user_id,)
+        ).fetchall()
+
+
+def get_all_incidents():
+    with get_connection() as conn:
+        return conn.execute(
+            """
+            SELECT
+                incidents.*,
+                users.name AS reporter_name,
+                users.email AS reporter_email
+            FROM incidents
+            JOIN users
+                ON incidents.user_id = users.user_id
+            ORDER BY incidents.created_at DESC
+            """
+        ).fetchall()
+
+
+def update_incident_status(incident_id, status):
+    valid_statuses = (
+        "Submitted",
+        "Pending",
+        "Under Review",
+        "Assigned",
+        "Resolved",
+        "Rejected"
+    )
+
+    if status not in valid_statuses:
+        return False
+
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE incidents
+            SET status = ?
+            WHERE incident_id = ?
+            """,
+            (status, incident_id)
+        )
+
+        return cursor.rowcount > 0
 
 if __name__ == "__main__":
     init_db()

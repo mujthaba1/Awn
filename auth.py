@@ -1,8 +1,10 @@
+
 import sqlite3
 import bcrypt
 
 from database import get_connection
 
+VALID_ROLES = ("user", "admin", "handler")
 
 def register_user(name, email, password):
 
@@ -27,8 +29,8 @@ def register_user(name, email, password):
         with get_connection() as conn:
             conn.execute(
                 """
-                INSERT INTO users (name, email, password_hash)
-                VALUES (?, ?, ?)
+                INSERT INTO users (name, email, password_hash, role)
+                VALUES (?, ?, ?, 'user')
                 """,
                 (name, email, password_hash)
             )
@@ -37,7 +39,6 @@ def register_user(name, email, password):
 
     except sqlite3.IntegrityError:
         return False, "This email is already registered."
-
 
 def login_user(email, password):
 
@@ -60,7 +61,31 @@ def login_user(email, password):
             "user_id": user["user_id"],
             "name": user["name"],
             "email": user["email"],
-            "points": user["points"]
+            "points": user["points"],
+            "role": user["role"]
         }
 
     return None
+
+def set_user_role(email, role):
+    """
+    Local administrative utility.
+    Do not expose this function directly to ordinary users.
+    """
+
+    email = email.strip().lower()
+    role = role.strip().lower()
+
+    if role not in VALID_ROLES:
+        return False, "Invalid role."
+
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "UPDATE users SET role = ? WHERE email = ?",
+            (role, email)
+        )
+
+        if cursor.rowcount == 0:
+            return False, "User not found."
+
+    return True, f"Role updated to {role}."
