@@ -3,6 +3,8 @@ import base64
 import uuid
 
 from pathlib import Path
+from streamlit_geolocation import streamlit_geolocation
+
 from database import (
     init_db,
     get_connection,
@@ -12,7 +14,6 @@ from database import (
     update_incident_status
 )
 from auth import register_user, login_user, set_user_role
-
 
 # --------------------------------------------------
 # APPLICATION CONFIGURATION
@@ -35,7 +36,17 @@ if "registration_success" not in st.session_state:
 if "registration_error" not in st.session_state:
     st.session_state.registration_error = ""
 
+from datetime import datetime
 
+def format_display_date(value):
+    if not value:
+        return ""
+
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%d/%m/%Y")
+    except (ValueError, TypeError):
+        return str(value)
+    
 # --------------------------------------------------
 # LOGIN BACKGROUND
 # --------------------------------------------------
@@ -255,9 +266,54 @@ def show_logout():
         st.rerun()
 
 
+@st.dialog("Incident Details", width="large")
+def show_incident_details(incident):
+
+    base_dir = Path(__file__).resolve().parent
+
+    st.subheader(incident["category"] or "Environmental Incident")
+
+    image_path = base_dir / incident["image_path"]
+
+    if image_path.exists():
+        st.image(str(image_path), use_container_width=True)
+
+    col1, col2 = st.columns(2)
+
+    col1.markdown("**Risk Level**")
+    col1.write(incident["risk_level"] or "Not specified")
+
+    col2.markdown("**Current Status**")
+    col2.write(incident["status"] or "Submitted")
+
+    st.markdown("**Description**")
+    st.write(incident["description"] or "No description provided.")
+
+    st.markdown("**Date Submitted**")
+    st.write(incident["created_at"])
+
+    latitude = incident["latitude"]
+    longitude = incident["longitude"]
+
+    if latitude is not None and longitude is not None:
+
+        maps_url = (
+            f"https://www.google.com/maps?q={latitude},{longitude}"
+        )
+
+        st.link_button(
+            "View Location on Google Maps",
+            maps_url
+        )
+
+    else:
+        st.info("Location was not recorded for this incident.")
+
+
 # --------------------------------------------------
 # COMMUNITY USER DASHBOARD
 # --------------------------------------------------
+
 
 def show_user_dashboard():
 
@@ -296,158 +352,409 @@ def show_user_dashboard():
 
     st.divider()
 
-    page = st.radio(
-        "Navigation",
+    tab_home, tab_report, tab_cleanup, tab_leaderboard, tab_contributions = st.tabs(
         [
             "Home",
-            "Report Litter",
+            "Report Incident",
             "Clean Up",
             "Leaderboard",
             "My Contributions"
-        ],
-        horizontal=True
+        ]
     )
 
-    if page == "Home":
+    # HOME
+    with tab_home:
 
         st.subheader("Welcome to Awn")
+
         st.write(
             "Every report and cleanup effort helps "
             "protect the environment of Al Dhafra."
         )
 
-    
-    elif page == "Report Litter":
+    # REPORT INCIDENT
+    with tab_report:
 
         st.subheader("Submit an Environmental Incident")
-        st.write("Help protect Al Dhafra by reporting environmental concerns.")
 
-        category = st.selectbox(
-            "Incident Category",
-            [
-                "Plastic Waste",
-                "Glass / Metal",
-                "Food / Organic Waste",
-                "Camping Waste",
-                "Construction / Bulky Waste",
-                "Hazardous Material",
-                "Fire / Smoke",
-                "Other / Not Sure"
-            ]
-        )
+        message_key = "incident_submitted_message"
 
-        description = st.text_area(
-            "Description",
-            placeholder="Describe what you observed...",
-            max_chars=1000
-        )
+        if st.session_state.get(message_key):
 
-        risk_level = st.selectbox(
-            "Potential Risk Level",
-            ["Low", "Medium", "High", "Critical"]
-        )
+            st.success(st.session_state[message_key])
 
-        st.markdown("**Incident Photograph**")
+            st.write(
+                "Thank you for helping protect "
+                "the environment of Al Dhafra."
+            )
 
-        uploaded_photo = st.file_uploader(
-            "Upload an existing photograph",
-            type=["jpg", "jpeg", "png", "webp"],
-            key="incident_upload"
-        )
+            if st.button("Submit Another Incident"):
 
-        camera_photo = st.camera_input(
-            "Or take a photograph using your camera",
-            key="incident_camera"
-        )
+                del st.session_state[message_key]
+                st.rerun()
 
-        st.markdown("**Incident Location**")
+        else:
 
-        latitude = st.text_input(
-            "Latitude",
-            placeholder="e.g. 23.6525"
-        )
+            st.write(
+                "Provide details and a photograph "
+                "of the environmental concern."
+            )
 
-        longitude = st.text_input(
-            "Longitude",
-            placeholder="e.g. 53.7050"
-        )
+            version = st.session_state.get(
+                "incident_form_version", 0
+            )
 
-        if st.button("Submit Incident", type="primary"):
+            category = st.selectbox(
+                "Incident Category",
+                [
+                    "Plastic Waste",
+                    "Glass / Metal",
+                    "Food / Organic Waste",
+                    "Camping Waste",
+                    "Construction / Bulky Waste",
+                    "Hazardous Material",
+                    "Fire / Smoke",
+                    "Other / Not Sure"
+                ],
+                key=f"incident_category_{version}"
+            )
 
-            if not description.strip():
-                st.error("Please provide an incident description.")
+            description = st.text_area(
+                "Description",
+                placeholder="Describe what you observed...",
+                max_chars=1000,
+                key=f"incident_description_{version}"
+            )
 
-            elif not uploaded_photo and not camera_photo:
-                st.error("Please upload or take an incident photograph.")
+            risk_level = st.selectbox(
+                "Potential Risk Level",
+                ["Low", "Medium", "High", "Critical"],
+                key=f"incident_risk_{version}"
+            )
 
-            else:
-                photo = camera_photo if camera_photo else uploaded_photo
+            # PHOTOGRAPH
+            st.markdown("**Incident Photograph**")
 
-                try:
-                    lat = float(latitude) if latitude.strip() else None
-                    lon = float(longitude) if longitude.strip() else None
+            uploaded_photo = st.file_uploader(
+                "Upload an existing photograph",
+                type=["jpg", "jpeg", "png", "webp"],
+                key=f"incident_upload_{version}"
+            )
 
-                    if (lat is None) != (lon is None):
-                        raise ValueError("Enter both latitude and longitude.")
+            if "awn_camera_active" not in st.session_state:
+                st.session_state.awn_camera_active = False
 
-                    if lat is not None and not (-90 <= lat <= 90):
-                        raise ValueError("Latitude must be between -90 and 90.")
+            if st.button(
+                "Take a Photo",
+                key=f"open_camera_{version}"
+            ):
+                st.session_state.awn_camera_active = True
+                st.rerun()
 
-                    if lon is not None and not (-180 <= lon <= 180):
-                        raise ValueError("Longitude must be between -180 and 180.")
+            if st.session_state.awn_camera_active:
 
-                    base_dir = Path(__file__).resolve().parent
-                    upload_dir = base_dir / "uploads" / "incidents"
-                    upload_dir.mkdir(parents=True, exist_ok=True)
+                camera_photo = st.camera_input(
+                    "Take your incident photograph",
+                    key=f"incident_camera_{version}"
+                )
 
-                    extension = Path(photo.name).suffix.lower()
+                if camera_photo is not None:
 
-                    if extension not in [".jpg", ".jpeg", ".png", ".webp"]:
-                        extension = ".jpg"
-
-                    filename = f"{uuid.uuid4().hex}{extension}"
-                    image_path = upload_dir / filename
-
-                    image_path.write_bytes(photo.getvalue())
-
-                    incident_id = create_incident(
-                        user_id=user["user_id"],
-                        category=category,
-                        description=description.strip(),
-                        latitude=lat,
-                        longitude=lon,
-                        risk_level=risk_level,
-                        image_path=str(image_path.relative_to(base_dir))
+                    st.session_state.awn_camera_photo_data = (
+                        camera_photo.getvalue()
                     )
 
-                    st.success(
-                        f"Incident #{incident_id} submitted successfully!"
+                    st.session_state.awn_camera_photo_name = (
+                        camera_photo.name
                     )
 
+                    st.session_state.awn_camera_active = False
                     st.rerun()
 
-                except ValueError as error:
-                    st.error(str(error))
+                if st.button("Close Camera"):
+                    st.session_state.awn_camera_active = False
+                    st.rerun()
 
-                except Exception as error:
-                    st.error(f"Unable to submit incident: {error}")
+            # PHOTO PREVIEW
+            camera_data = st.session_state.get(
+                "awn_camera_photo_data"
+            )
 
+            camera_name = st.session_state.get(
+                "awn_camera_photo_name", "camera_photo.jpg"
+            )
 
-    elif page == "Clean Up":
+            if camera_data is not None:
 
-        st.subheader("Community Cleanup")
-        st.info("Cleanup participation will be introduced soon.")
+                st.image(
+                    camera_data,
+                    caption="Captured photograph",
+                    use_container_width=True
+                )
 
-    elif page == "Leaderboard":
+                if st.button("Retake Photo"):
 
-        st.subheader("Community Leaderboard")
-        st.info("The community leaderboard will be introduced soon.")
+                    st.session_state.pop(
+                        "awn_camera_photo_data", None
+                    )
 
-    elif page == "My Contributions":
+                    st.session_state.pop(
+                        "awn_camera_photo_name", None
+                    )
+
+                    st.session_state.awn_camera_active = True
+                    st.rerun()
+
+            elif uploaded_photo is not None:
+
+                st.image(
+                    uploaded_photo,
+                    caption="Uploaded photograph",
+                    use_container_width=True
+                )
+
+            # LOCATION
+            st.subheader("Incident Location")
+
+            st.caption(
+                "Allow location access to attach your current location to this incident."
+            )
+
+            location = streamlit_geolocation()
+
+            if location and location.get("latitude") is not None:
+                st.session_state.awn_latitude = location["latitude"]
+                st.session_state.awn_longitude = location["longitude"]
+
+            has_location = (
+                st.session_state.get("awn_latitude") is not None
+                and st.session_state.get("awn_longitude") is not None
+            )
+
+            if not has_location:
+                st.warning(
+                    "Location permission is required to submit an incident. "
+                    "Please allow location access before submitting."
+                )
+
+            # SUBMISSION
+            if st.button(
+                "Submit Incident",
+                type="primary",
+                key=f"submit_incident_{version}"
+            ):
+
+                photo_data = (
+                    camera_data
+                    if camera_data is not None
+                    else (
+                        uploaded_photo.getvalue()
+                        if uploaded_photo is not None
+                        else None
+                    )
+                )
+
+                photo_name = (
+                    camera_name
+                    if camera_data is not None
+                    else (
+                        uploaded_photo.name
+                        if uploaded_photo is not None
+                        else None
+                    )
+                )
+
+                if not description.strip():
+
+                    st.error("Please provide an incident description.")
+
+                elif photo_data is None:
+
+                    st.error(
+                        "A photograph is required. "
+                        "Please upload or take a photograph."
+                    )
+
+                elif not has_location:
+
+                    st.error(
+                        "Please allow location access before submitting."
+                    )
+
+                else:
+
+                    image_path = None
+
+                    try:
+
+                        base_dir = Path(__file__).resolve().parent
+
+                        upload_dir = (
+                            base_dir / "uploads" / "incidents"
+                        )
+
+                        upload_dir.mkdir(
+                            parents=True,
+                            exist_ok=True
+                        )
+
+                        extension = Path(photo_name).suffix.lower()
+
+                        if extension not in [
+                            ".jpg", ".jpeg", ".png", ".webp"
+                        ]:
+                            extension = ".jpg"
+
+                        filename = f"{uuid.uuid4().hex}{extension}"
+
+                        image_path = upload_dir / filename
+
+                        image_path.write_bytes(photo_data)
+
+                        incident_id = create_incident(
+                            user_id=user["user_id"],
+                            category=category,
+                            description=description.strip(),
+                            latitude=st.session_state.awn_latitude,
+                            longitude=st.session_state.awn_longitude,
+                            risk_level=risk_level,
+                            image_path=str(
+                                image_path.relative_to(base_dir)
+                            )
+                        )
+
+                        st.session_state[message_key] = (
+                            "Incident submitted successfully!"
+                        )
+
+                        st.session_state.incident_form_version = (
+                            version + 1
+                        )
+
+                        st.session_state.awn_camera_active = False
+
+                        st.session_state.pop(
+                            "awn_camera_photo_data", None
+                        )
+
+                        st.session_state.pop(
+                            "awn_camera_photo_name", None
+                        )
+
+                        st.rerun()
+
+                    except Exception as error:
+
+                        if image_path and image_path.exists():
+                            image_path.unlink()
+
+                        st.error(
+                            f"Unable to submit incident: {error}"
+                        )
+
+    # CLEAN UP
+    with tab_cleanup:
+
+        st.subheader("Community Cleanup Events")
+
+        st.info(
+            "Community cleanup events are coming soon. "
+            "You'll be able to discover events, register "
+            "and earn recognition for participating."
+        )
+
+    # MY CONTRIBUTIONS
+    with tab_contributions:
 
         st.subheader("My Contributions")
 
         with get_connection() as conn:
+
+            reports = conn.execute(
+                """
+                SELECT
+                    incident_id,
+                    category,
+                    description,
+                    risk_level,
+                    status,
+                    image_path,
+                    latitude,
+                    longitude,
+                    created_at
+                FROM incidents
+                WHERE user_id = ?
+                ORDER BY created_at DESC
+                """,
+                (user["user_id"],)
+            ).fetchall()
+
+        if reports:
+
+            columns = st.columns(2)
+
+            for index, report in enumerate(reports):
+
+                incident = dict(report)
+
+                with columns[index % 2]:
+
+                    with st.container(border=True):
+
+                        base_dir = Path(__file__).resolve().parent
+
+                        image_path = (
+                            base_dir / incident["image_path"]
+                        )
+
+                        if image_path.exists():
+
+                            st.image(
+                                str(image_path),
+                                use_container_width=True
+                            )
+
+                        st.markdown(
+                            f"**{incident['category']}**"
+                        )
+
+                        st.caption(
+                            incident["created_at"]
+                        )
+
+                        st.write(
+                            f"Status: {incident['status']}"
+                        )
+
+                        if st.button(
+                            "View Details",
+                            key=f"view_incident_{incident['incident_id']}",
+                            use_container_width=True
+                        ):
+
+                            show_incident_details(incident)
+
+        else:
+
+            st.info(
+                "You have not submitted any incidents yet."
+            )
+
+    # LEADERBOARD TAB
+    with tab_leaderboard:
+
+        st.subheader("Community Leaderboard")
+        st.info(
+            "The community leaderboard will be introduced soon."
+        )
+
+    # CONTRIBUTIONS TAB
+    with tab_contributions:
+
+        st.subheader("My Contributions")
+
+        with get_connection() as conn:
+
             reports = conn.execute(
                 """
                 SELECT incident_id, category, status, created_at
@@ -459,14 +766,18 @@ def show_user_dashboard():
             ).fetchall()
 
         if reports:
+
             st.dataframe(
                 [dict(row) for row in reports],
                 use_container_width=True,
                 hide_index=True
             )
-        else:
-            st.info("You have not submitted any reports yet.")
 
+        else:
+
+            st.info(
+                "You have not submitted any incidents yet."
+            )
 
 # --------------------------------------------------
 # INCIDENT HANDLER DASHBOARD
