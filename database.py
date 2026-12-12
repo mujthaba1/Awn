@@ -12,6 +12,7 @@ VALID_STATUSES = (
     "Submitted",
     "Pending",
     "Under Review",
+    "In Progress",
     "Assigned",
     "Resolved",
     "Rejected"
@@ -23,6 +24,39 @@ def get_connection():
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def set_user_role(email, new_role):
+
+    valid_roles = ("user", "handler", "admin")
+
+    if new_role not in valid_roles:
+        return False, "Invalid role selected."
+
+    try:
+        with get_connection() as conn:
+
+            user = conn.execute(
+                "SELECT user_id FROM users WHERE email = ?",
+                (email,)
+            ).fetchone()
+
+            if not user:
+                return False, "User not found."
+
+            conn.execute(
+                """
+                UPDATE users
+                SET role = ?
+                WHERE email = ?
+                """,
+                (new_role, email)
+            )
+
+        return True, "User role updated successfully."
+
+    except sqlite3.Error as e:
+        return False, f"Database error: {e}"
 
 
 def init_db():
