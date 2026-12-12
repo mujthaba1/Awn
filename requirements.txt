@@ -3,3 +3,5 @@ bcrypt
 streamlit-geolocation
 reportlab
 Pillow
+transformers
+torch

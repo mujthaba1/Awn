@@ -173,6 +173,33 @@ def init_db():
         """)
 
 
+        # Migrate existing incidents table if required.
+        incident_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(incidents)"
+            ).fetchall()
+        }
+
+        new_incident_columns = {
+            "area": "TEXT",
+            "location_description": "TEXT",
+            "landmark": "TEXT",
+            "waste_type": "TEXT",
+            "estimated_quantity": "REAL",
+            "quantity_unit": "TEXT",
+            "affected_area": "REAL",
+            "affected_area_unit": "TEXT"
+        }
+
+        for column_name, column_type in new_incident_columns.items():
+
+            if column_name not in incident_columns:
+                conn.execute(
+                    f"ALTER TABLE incidents ADD COLUMN {column_name} {column_type}"
+                )
+
+
 def create_incident(
     user_id,
     category,
@@ -180,7 +207,15 @@ def create_incident(
     latitude,
     longitude,
     risk_level,
-    image_path
+    image_path,
+    area,
+    location_description,
+    landmark=None,
+    waste_type=None,
+    estimated_quantity=None,
+    quantity_unit=None,
+    affected_area=None,
+    affected_area_unit=None
 ):
 
     with get_connection() as conn:
@@ -194,9 +229,17 @@ def create_incident(
                 latitude,
                 longitude,
                 risk_level,
-                image_path
+                image_path,
+                area,
+                location_description,
+                landmark,
+                waste_type,
+                estimated_quantity,
+                quantity_unit,
+                affected_area,
+                affected_area_unit
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
@@ -205,7 +248,15 @@ def create_incident(
                 latitude,
                 longitude,
                 risk_level,
-                image_path
+                image_path,
+                area,
+                location_description,
+                landmark,
+                waste_type,
+                estimated_quantity,
+                quantity_unit,
+                affected_area,
+                affected_area_unit
             )
         )
 

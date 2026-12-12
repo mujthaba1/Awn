@@ -66,6 +66,14 @@ def show_handler_dashboard():
                 i.risk_level,
                 i.status,
                 i.description,
+                i.area,
+                i.location_description,
+                i.landmark,
+                i.waste_type,
+                i.estimated_quantity,
+                i.quantity_unit,
+                i.affected_area,
+                i.affected_area_unit,
                 i.image_path,
                 i.latitude,
                 i.longitude,
@@ -157,6 +165,47 @@ def show_handler_dashboard():
         selected_incident["description"]
         or "No description provided."
     )
+
+    st.markdown("**Location Details**")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("**Area / Locality**")
+        st.write(selected_incident["area"] or "Not specified")
+
+        st.markdown("**Nearby Landmark**")
+        st.write(selected_incident["landmark"] or "Not specified")
+
+    with col2:
+        st.markdown("**Specific Location**")
+        st.write(
+            selected_incident["location_description"]
+            or "Not specified"
+        )
+
+        st.markdown("**Waste Type**")
+        st.write(selected_incident["waste_type"] or "Not specified")
+
+    st.markdown("**Estimated Quantity**")
+
+    if selected_incident["estimated_quantity"] is not None:
+        st.write(
+            f'{selected_incident["estimated_quantity"]} '
+            f'{selected_incident["quantity_unit"] or ""}'
+        )
+    else:
+        st.write("Not provided")
+
+    st.markdown("**Affected Area**")
+
+    if selected_incident["affected_area"] is not None:
+        st.write(
+            f'{selected_incident["affected_area"]} '
+            f'{selected_incident["affected_area_unit"] or ""}'
+        )
+    else:
+        st.write("Not provided")
 
     # Incident photograph
     st.divider()

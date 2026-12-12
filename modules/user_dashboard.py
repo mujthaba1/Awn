@@ -38,6 +38,46 @@ def show_incident_details(incident):
     st.markdown("**Description**")
     st.write(incident["description"] or "No description provided.")
 
+    st.markdown("**Location Details**")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("**Area / Locality**")
+        st.write(incident["area"] or "Not specified")
+
+        st.markdown("**Nearby Landmark**")
+        st.write(incident["landmark"] or "Not specified")
+
+    with col2:
+        st.markdown("**Specific Location**")
+        st.write(
+            incident["location_description"] or "Not specified"
+        )
+
+        st.markdown("**Waste Type**")
+        st.write(incident["waste_type"] or "Not specified")
+
+    st.markdown("**Estimated Quantity**")
+
+    if incident["estimated_quantity"] is not None:
+        st.write(
+            f'{incident["estimated_quantity"]} '
+            f'{incident["quantity_unit"] or ""}'
+        )
+    else:
+        st.write("Not provided")
+
+    st.markdown("**Affected Area**")
+
+    if incident["affected_area"] is not None:
+        st.write(
+            f'{incident["affected_area"]} '
+            f'{incident["affected_area_unit"] or ""}'
+        )
+    else:
+        st.write("Not provided")
+
     st.markdown("**Date Submitted**")
     st.write(format_display_date(incident["created_at"]))
 
@@ -168,6 +208,79 @@ def show_user_dashboard():
                 ],
                 key=f"incident_category_{version}"
             )
+
+            area = st.text_input(
+                "Area / Locality *",
+                placeholder="e.g. Madinat Zayed, Liwa, Ghayathi"
+            )
+
+            location_description = st.text_input(
+                "Specific Location *",
+                placeholder="e.g. Near the public parking area"
+            )
+
+            landmark = st.text_input(
+                "Nearby Landmark (Optional)",
+                placeholder="e.g. Near the mosque or main road"
+            )
+
+            waste_type = st.selectbox(
+                "Waste Type *",
+                [
+                    "Plastic",
+                    "Glass",
+                    "Metal",
+                    "Paper / Cardboard",
+                    "Food / Organic",
+                    "Construction Debris",
+                    "Electronic Waste",
+                    "Hazardous Waste",
+                    "Mixed Waste",
+                    "Other / Unknown"
+                ]
+            )
+
+            st.markdown("**Estimated Quantity (Optional)**")
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                estimated_quantity = st.number_input(
+                    "Approximate Quantity",
+                    min_value=0.0,
+                    value=None,
+                    step=1.0,
+                    placeholder="Unknown? Leave blank"
+                )
+
+            with col2:
+                quantity_unit = st.selectbox(
+                    "Quantity Unit",
+                    ["Bags", "Items", "Kg", "Tonnes", "Cubic metres"],
+                    index=None,
+                    placeholder="Select unit"
+                )
+
+            st.markdown("**Affected Area (Optional)**")
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                affected_area = st.number_input(
+                    "Approximate Area",
+                    min_value=0.0,
+                    value=None,
+                    step=1.0,
+                    placeholder="Unknown? Leave blank"
+                )
+
+            with col2:
+                affected_area_unit = st.selectbox(
+                    "Area Unit",
+                    ["Square metres", "Square kilometres", "Hectares"],
+                    index=None,
+                    placeholder="Select unit"
+                )
 
             description = st.text_area(
                 "Description",
@@ -314,7 +427,15 @@ def show_user_dashboard():
                     )
                 )
 
-                if not description.strip():
+                if not area.strip():
+
+                    st.error("Please enter the area or locality.")
+
+                elif not location_description.strip():
+
+                    st.error("Please describe the specific location.")
+
+                elif not description.strip():
 
                     st.error("Please provide an incident description.")
 
@@ -370,7 +491,15 @@ def show_user_dashboard():
                             risk_level=risk_level,
                             image_path=str(
                                 image_path.relative_to(base_dir)
-                            )
+                            ),
+                            area=area.strip(),
+                            location_description=location_description.strip(),
+                            landmark=landmark.strip() or None,
+                            waste_type=waste_type,
+                            estimated_quantity=estimated_quantity,
+                            quantity_unit=quantity_unit,
+                            affected_area=affected_area,
+                            affected_area_unit=affected_area_unit
                         )
 
                         st.session_state[message_key] = (
@@ -402,7 +531,7 @@ def show_user_dashboard():
                             f"Unable to submit incident: {error}"
                         )
 
-    # CLEAN UP
+    # CLEAN UP EVENTS
     with tab_cleanup:
 
         st.subheader("Community Cleanup Events")

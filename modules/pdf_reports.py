@@ -91,6 +91,20 @@ def generate_incident_pdf(incident, updates):
         ["Reporter", safe_text(incident["reporter"])],
         ["Email", safe_text(incident["reporter_email"])],
         ["Category", safe_text(incident["category"])],
+        ["Area / Locality", safe_text(incident["area"])],
+        ["Specific Location", safe_text(incident["location_description"])],
+        ["Nearby Landmark", safe_text(incident["landmark"])],
+        ["Waste Type", safe_text(incident["waste_type"])],
+        ["Estimated Quantity", safe_text(
+            f'{incident["estimated_quantity"]} {incident["quantity_unit"] or ""}'
+            if incident["estimated_quantity"] is not None
+            else "Not provided"
+        )],
+        ["Affected Area", safe_text(
+            f'{incident["affected_area"]} {incident["affected_area_unit"] or ""}'
+            if incident["affected_area"] is not None
+            else "Not provided"
+        )],
         ["Risk Level", safe_text(incident["risk_level"])],
         ["Status", safe_text(incident["status"])],
         ["Date Submitted", safe_text(
