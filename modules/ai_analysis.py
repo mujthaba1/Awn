@@ -1,25 +1,33 @@
-
 from transformers import pipeline
 from PIL import Image
+from pathlib import Path
 
 # Load the pretrained vision model.
 # The model is downloaded automatically on first use.
-MODEL_NAME = "openai/clip-vit-base-patch32"
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+MODEL_DIR = BASE_DIR / "models" / "clip-vit-base-patch32"
 
 _classifier = None
 
-
 def get_classifier():
+
     global _classifier
 
     if _classifier is None:
+
+        if not MODEL_DIR.exists() or not any(MODEL_DIR.iterdir()):
+            raise FileNotFoundError(
+                f"CLIP model not found at: {MODEL_DIR}. "
+                "Run scripts/download_model.py first."
+            )
+
         _classifier = pipeline(
             task="zero-shot-image-classification",
-            model=MODEL_NAME
+            model=str(MODEL_DIR)
         )
 
     return _classifier
-
 
 # Candidate descriptions for image classification.
 CANDIDATE_LABELS = [

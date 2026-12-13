@@ -7,11 +7,15 @@ from streamlit_geolocation import streamlit_geolocation
 
 from database import (
     get_connection,
+    save_ai_assessment,
+    save_llm_assessment,
     create_incident
 )
 
 from modules.date_utils import format_display_date
 from modules.ui import show_header
+from modules.image_analysis import analyze_incident_image
+from modules.llm_analysis import analyze_incident_context
 
 base_dir = Path(__file__).resolve().parent
 
@@ -501,6 +505,39 @@ def show_user_dashboard():
                             affected_area=affected_area,
                             affected_area_unit=affected_area_unit
                         )
+                        # Run AI image analysis and save assessment.
+                        with st.spinner("AI is analysing your incident photograph..."):
+
+                            ai_analysis = analyze_incident_image(
+                                image_path,
+                                incident_details={
+                                    "category": category,
+                                    "description": description.strip(),
+                                    "area": area.strip(),
+                                    "location_description": location_description.strip(),
+                                    "landmark": landmark.strip() or None,
+                                    "waste_type": waste_type,
+                                    "estimated_quantity": estimated_quantity,
+                                    "quantity_unit": quantity_unit,
+                                    "affected_area": affected_area,
+                                    "affected_area_unit": affected_area_unit
+                                }
+                            )
+
+                            save_ai_assessment(
+                                incident_id=incident_id,
+                                analysis=ai_analysis
+                            )
+
+                            # Run local LLM environmental interpretation.
+                            llm_result = analyze_incident_context(
+                                ai_analysis
+                            )
+
+                            save_llm_assessment(
+                                incident_id=incident_id,
+                                llm_result=llm_result
+                            )
 
                         st.session_state[message_key] = (
                             "Incident submitted successfully!"

@@ -101,6 +101,20 @@ def init_db():
             FOREIGN KEY (incident_id) REFERENCES incidents(incident_id)
         );
 
+                CREATE TABLE IF NOT EXISTS llm_assessments (
+            llm_assessment_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            incident_id INTEGER NOT NULL,
+            model_name TEXT,
+            observations TEXT,
+            potential_concerns TEXT,
+            missing_information TEXT,
+            recommended_actions TEXT,
+            assessment_status TEXT DEFAULT 'Pending',
+            assessed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (incident_id)
+                REFERENCES incidents(incident_id)
+        );
+
         CREATE TABLE IF NOT EXISTS points_ledger (
             transaction_id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL,
@@ -149,6 +163,27 @@ def init_db():
         ON incidents(status);
         """)
 
+        # Migrate existing AI assessments table.
+        assessment_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(ai_assessments)"
+            ).fetchall()
+        }
+
+        new_assessment_columns = {
+            "model_name": "TEXT",
+            "assessment_status": "TEXT DEFAULT 'Pending'",
+            "is_waste_detected": "INTEGER"
+        }
+
+        for column_name, column_type in new_assessment_columns.items():
+            if column_name not in assessment_columns:
+                conn.execute(
+                    f"ALTER TABLE ai_assessments ADD COLUMN "
+                    f"{column_name} {column_type}"
+                )
+        
         # Migrate existing users table if required.
         columns = {
             row["name"]
@@ -199,7 +234,7 @@ def init_db():
                     f"ALTER TABLE incidents ADD COLUMN {column_name} {column_type}"
                 )
 
-
+        
 def create_incident(
     user_id,
     category,
@@ -294,6 +329,119 @@ def get_all_incidents():
             ORDER BY incidents.created_at DESC
             """
         ).fetchall()
+
+
+def save_ai_assessment(
+    incident_id,
+    analysis
+):
+
+    with get_connection() as conn:
+
+        cursor = conn.execute(
+            """
+            INSERT INTO ai_assessments (
+                incident_id,
+                detected_category,
+                suggested_risk,
+                confidence,
+                observations,
+                recommended_action,
+                requires_human_review,
+                model_name,
+                assessment_status,
+                is_waste_detected
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                incident_id,
+                analysis.get("detected_category"),
+                analysis.get("suggested_risk"),
+                analysis.get("confidence"),
+                analysis.get("observations"),
+                analysis.get("recommended_action"),
+                int(bool(analysis.get("requires_human_review", True))),
+                analysis.get("model_name"),
+                (
+                    "Failed"
+                    if analysis.get("detected_category") == "Analysis unavailable"
+                    else "Completed"
+                ),
+                (
+                    None
+                    if analysis.get("is_waste_detected") is None
+                    else int(analysis.get("is_waste_detected"))
+                )
+            )
+        )
+
+        return cursor.lastrowid
+
+
+def get_ai_assessment(incident_id):
+
+    with get_connection() as conn:
+
+        return conn.execute(
+            """
+            SELECT *
+            FROM ai_assessments
+            WHERE incident_id = ?
+            ORDER BY assessed_at DESC, assessment_id DESC
+            LIMIT 1
+            """,
+            (incident_id,)
+        ).fetchone()
+
+
+def save_llm_assessment(incident_id, llm_result):
+
+    analysis = llm_result.get("analysis") or {}
+
+    with get_connection() as conn:
+
+        cursor = conn.execute(
+            """
+            INSERT INTO llm_assessments (
+                incident_id,
+                model_name,
+                observations,
+                potential_concerns,
+                missing_information,
+                recommended_actions,
+                assessment_status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                incident_id,
+                llm_result.get("model_name"),
+                analysis.get("observations"),
+                analysis.get("potential_concerns"),
+                analysis.get("missing_information"),
+                analysis.get("recommended_actions"),
+                llm_result.get("status", "Failed")
+            )
+        )
+
+        return cursor.lastrowid
+
+
+def get_llm_assessment(incident_id):
+
+    with get_connection() as conn:
+
+        return conn.execute(
+            """
+            SELECT *
+            FROM llm_assessments
+            WHERE incident_id = ?
+            ORDER BY assessed_at DESC, llm_assessment_id DESC
+            LIMIT 1
+            """,
+            (incident_id,)
+        ).fetchone()
 
 
 def update_incident_status(incident_id, status):
