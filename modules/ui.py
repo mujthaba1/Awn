@@ -34,4 +34,9 @@ def show_logout():
 
     if st.sidebar.button("Sign Out", use_container_width=True):
         st.session_state.user = None
+
+        st.session_state.pop(
+            "incident_submitted_message", None
+        )
+
         st.rerun()

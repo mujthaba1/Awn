@@ -215,17 +215,20 @@ def show_user_dashboard():
 
             area = st.text_input(
                 "Area / Locality *",
-                placeholder="e.g. Madinat Zayed, Liwa, Ghayathi"
+                placeholder="e.g. Madinat Zayed, Liwa, Ghayathi",
+                key=f"incident_area_{version}"
             )
 
             location_description = st.text_input(
                 "Specific Location *",
-                placeholder="e.g. Near the public parking area"
+                placeholder="e.g. Near the public parking area",
+                key=f"incident_location_{version}"
             )
 
             landmark = st.text_input(
                 "Nearby Landmark (Optional)",
-                placeholder="e.g. Near the mosque or main road"
+                placeholder="e.g. Near the mosque or main road",
+                key=f"incident_landmark_{version}"
             )
 
             waste_type = st.selectbox(
@@ -241,7 +244,8 @@ def show_user_dashboard():
                     "Hazardous Waste",
                     "Mixed Waste",
                     "Other / Unknown"
-                ]
+                ],
+                key=f"incident_waste_type_{version}"
             )
 
             st.markdown("**Estimated Quantity (Optional)**")
@@ -254,7 +258,8 @@ def show_user_dashboard():
                     min_value=0.0,
                     value=None,
                     step=1.0,
-                    placeholder="Unknown? Leave blank"
+                    placeholder="Unknown? Leave blank",
+                    key=f"incident_quantity_{version}"
                 )
 
             with col2:
@@ -262,7 +267,8 @@ def show_user_dashboard():
                     "Quantity Unit",
                     ["Bags", "Items", "Kg", "Tonnes", "Cubic metres"],
                     index=None,
-                    placeholder="Select unit"
+                    placeholder="Select unit",
+                    key=f"incident_quantity_unit_{version}"
                 )
 
             st.markdown("**Affected Area (Optional)**")
@@ -275,7 +281,8 @@ def show_user_dashboard():
                     min_value=0.0,
                     value=None,
                     step=1.0,
-                    placeholder="Unknown? Leave blank"
+                    placeholder="Unknown? Leave blank",
+                    key=f"incident_affected_area_{version}"
                 )
 
             with col2:
@@ -283,7 +290,8 @@ def show_user_dashboard():
                     "Area Unit",
                     ["Square metres", "Square kilometres", "Hectares"],
                     index=None,
-                    placeholder="Select unit"
+                    placeholder="Select unit",
+                    key=f"incident_affected_unit_{version}"
                 )
 
             description = st.text_area(
@@ -390,6 +398,7 @@ def show_user_dashboard():
             location = streamlit_geolocation()
 
             if location and location.get("latitude") is not None:
+
                 st.session_state.awn_latitude = location["latitude"]
                 st.session_state.awn_longitude = location["longitude"]
 
@@ -398,12 +407,27 @@ def show_user_dashboard():
                 and st.session_state.get("awn_longitude") is not None
             )
 
-            if not has_location:
+            if has_location:
+
+                st.success("Your location has been captured successfully.")
+
+                # st.caption(
+                #     f"Coordinates: "
+                #     f"{st.session_state.awn_latitude:.6f}, "
+                #     f"{st.session_state.awn_longitude:.6f}"
+                # )
+
+            else:
+
                 st.warning(
-                    "Location permission is required to submit an incident. "
-                    "Please allow location access before submitting."
+                    "Location not captured. Please allow location access "
+                    "in your browser and try again."
                 )
 
+                st.caption(
+                    "If permission was previously denied, enable location "
+                    "access in your browser's site settings and refresh the page."
+                )
             # SUBMISSION
             if st.button(
                 "Submit Incident",
@@ -505,6 +529,13 @@ def show_user_dashboard():
                             affected_area=affected_area,
                             affected_area_unit=affected_area_unit
                         )
+                        progress_bar = st.progress(0, text="Saving incident...")
+
+                        progress_bar.progress(
+                            25,
+                            text="Incident saved. Starting AI image analysis..."
+                        )
+
                         # Run AI image analysis and save assessment.
                         with st.spinner("AI is analysing your incident photograph..."):
 
@@ -529,6 +560,11 @@ def show_user_dashboard():
                                 analysis=ai_analysis
                             )
 
+                            progress_bar.progress(
+                                65,
+                                text="Image analysis completed. Preparing environmental assessment..."
+                            )
+
                             # Run local LLM environmental interpretation.
                             llm_result = analyze_incident_context(
                                 ai_analysis
@@ -537,6 +573,11 @@ def show_user_dashboard():
                             save_llm_assessment(
                                 incident_id=incident_id,
                                 llm_result=llm_result
+                            )
+
+                            progress_bar.progress(
+                                100,
+                                text="AI assessment completed!"
                             )
 
                         st.session_state[message_key] = (

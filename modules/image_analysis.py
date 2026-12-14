@@ -11,11 +11,7 @@ from transformers import pipeline
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-MODEL_DIR = (
-    BASE_DIR
-    / "models"
-    / "clip-vit-base-patch32"
-)
+MODEL_DIR = BASE_DIR / "models" / "clip-vit-base-patch32"
 
 MODEL_NAME = "openai/clip-vit-base-patch32"
 
@@ -23,44 +19,125 @@ _classifier = None
 
 
 # --------------------------------------------------
-# Classification labels
+# Environmental incident classification labels
 # --------------------------------------------------
 
 CANDIDATE_LABELS = [
-    "plastic waste and plastic litter",
-    "glass bottles and broken glass litter",
-    "metal waste and scrap metal",
-    "paper and cardboard waste",
-    "food waste and organic litter",
-    "construction debris and rubble",
-    "electronic waste and discarded electronics",
-    "hazardous waste and chemical containers",
-    "mixed garbage and dumped rubbish",
-    "a clean outdoor environment without litter",
-    "an animal or wildlife",
+    # Solid waste
+    "plastic waste and plastic litter dumped outdoors",
+    "glass bottles and broken glass scattered outdoors",
+    "metal scrap and discarded metal objects",
+    "paper and cardboard waste dumped outdoors",
+    "food waste and organic rubbish",
+    "construction debris and rubble dumped outdoors",
+    "discarded electronic equipment and electronic waste",
+    "mixed household garbage and rubbish dumped outdoors",
+    "hazardous waste and chemical waste containers",
+
+    # Fire and smoke
+    "an active fire burning grass or dry vegetation",
+    "an active wildfire or desert vegetation fire",
+    "a fire burning a pile of dumped rubbish",
+    "a fire burning waste materials",
+    "smoke rising from a fire",
+    "burnt vegetation and fire damage after a fire",
+    "a controlled campfire with visible flames",
+
+    # Oil and fuel spills
+    "an oil spill on the ground or desert soil",
+    "a fuel or diesel spill on the ground",
+    "an oil slick spreading across water",
+    "oil pollution floating on the surface of water",
+    "a leaking oil or fuel storage container",
+    "an overturned tanker leaking fuel",
+
+    # Chemical and liquid spills
+    "a chemical spill spreading across the ground",
+    "a leaking industrial chemical container",
+    "a hazardous liquid spill",
+    "a wastewater discharge or sewage spill",
+
+    # Water and environmental pollution
+    "polluted water with visible contamination",
+    "discoloured water caused by visible pollution",
+    "industrial waste discharged into water",
+    "an environmental pollution incident affecting land",
+
+    # Other environmental conditions
+    "dead fish or wildlife in an outdoor environment",
+    "visible damage to natural vegetation",
+    "a clean natural outdoor environment",
+    "a clean desert landscape without visible pollution",
+    "a clean body of water without visible pollution",
+
+    # Non-environmental scenes
+    "an animal or wildlife in a natural environment",
     "a person or portrait",
-    "a vehicle or machinery",
-    "an indoor scene without visible waste"
+    "a vehicle or machinery without visible environmental damage",
+    "an indoor scene without visible environmental pollution"
 ]
 
-WASTE_CATEGORY_MAP = {
-    "plastic waste and plastic litter": "Plastic",
-    "glass bottles and broken glass litter": "Glass",
-    "metal waste and scrap metal": "Metal",
-    "paper and cardboard waste": "Paper / Cardboard",
-    "food waste and organic litter": "Food / Organic",
-    "construction debris and rubble": "Construction Debris",
-    "electronic waste and discarded electronics": "Electronic Waste",
-    "hazardous waste and chemical containers": "Potentially Hazardous Waste",
-    "mixed garbage and dumped rubbish": "Mixed Waste"
+
+# --------------------------------------------------
+# Category mapping
+# --------------------------------------------------
+
+ENVIRONMENTAL_CATEGORY_MAP = {
+
+    # Waste
+    "plastic waste and plastic litter dumped outdoors": "Plastic Waste",
+    "glass bottles and broken glass scattered outdoors": "Glass Waste",
+    "metal scrap and discarded metal objects": "Metal Waste",
+    "paper and cardboard waste dumped outdoors": "Paper / Cardboard Waste",
+    "food waste and organic rubbish": "Food / Organic Waste",
+    "construction debris and rubble dumped outdoors": "Construction Waste",
+    "discarded electronic equipment and electronic waste": "Electronic Waste",
+    "mixed household garbage and rubbish dumped outdoors": "Mixed Waste",
+    "hazardous waste and chemical waste containers": "Potentially Hazardous Waste",
+
+    # Fire
+    "an active fire burning grass or dry vegetation": "Vegetation Fire",
+    "an active wildfire or desert vegetation fire": "Wildfire",
+    "a fire burning a pile of dumped rubbish": "Waste Fire",
+    "a fire burning waste materials": "Waste Fire",
+    "smoke rising from a fire": "Smoke / Possible Fire",
+    "burnt vegetation and fire damage after a fire": "Fire Damage",
+    "a controlled campfire with visible flames": "Campfire / Open Burning",
+
+    # Oil and fuel
+    "an oil spill on the ground or desert soil": "Land Oil Spill",
+    "a fuel or diesel spill on the ground": "Fuel Spill",
+    "an oil slick spreading across water": "Water Oil Spill",
+    "oil pollution floating on the surface of water": "Water Oil Pollution",
+    "a leaking oil or fuel storage container": "Oil / Fuel Leak",
+    "an overturned tanker leaking fuel": "Fuel Leak",
+
+    # Chemical spills
+    "a chemical spill spreading across the ground": "Chemical Spill",
+    "a leaking industrial chemical container": "Chemical Leak",
+    "a hazardous liquid spill": "Hazardous Liquid Spill",
+    "a wastewater discharge or sewage spill": "Wastewater / Sewage Spill",
+
+    # Water pollution
+    "polluted water with visible contamination": "Water Pollution",
+    "discoloured water caused by visible pollution": "Possible Water Pollution",
+    "industrial waste discharged into water": "Industrial Water Pollution",
+
+    # Other environmental incidents
+    "an environmental pollution incident affecting land": "Land Pollution",
+    "dead fish or wildlife in an outdoor environment": "Possible Wildlife Impact",
+    "visible damage to natural vegetation": "Vegetation Damage"
 }
 
-NON_WASTE_LABELS = {
-    "a clean outdoor environment without litter",
-    "an animal or wildlife",
+
+NON_ENVIRONMENTAL_LABELS = {
+    "a clean natural outdoor environment",
+    "a clean desert landscape without visible pollution",
+    "a clean body of water without visible pollution",
+    "an animal or wildlife in a natural environment",
     "a person or portrait",
-    "a vehicle or machinery",
-    "an indoor scene without visible waste"
+    "a vehicle or machinery without visible environmental damage",
+    "an indoor scene without visible environmental pollution"
 }
 
 
@@ -89,7 +166,7 @@ def get_classifier():
 
 
 # --------------------------------------------------
-# Analyse incident image
+# Analyse environmental incident image
 # --------------------------------------------------
 
 def analyze_incident_image(image_path, incident_details=None):
@@ -103,7 +180,8 @@ def analyze_incident_image(image_path, incident_details=None):
                 f"Incident image not found: {image_path}"
             )
 
-        image = Image.open(image_path).convert("RGB")
+        with Image.open(image_path) as source_image:
+            image = source_image.convert("RGB")
 
         incident_details = incident_details or {}
 
@@ -133,43 +211,70 @@ def analyze_incident_image(image_path, incident_details=None):
             candidate_labels=CANDIDATE_LABELS
         )
 
-        # Highest similarity match
         top_result = results[0]
-
-        # Capture the three highest-scoring matches.
         top_matches = results[:3]
-
-        top_matches_text = "; ".join(
-            f'{item["label"]} ({float(item["score"]):.3f})'
-            for item in top_matches
-        )
-
-        # Capture the three highest-scoring matches.
-        top_matches = results[:3]
-
-        top_matches_text = "; ".join(
-            f'{item["label"]} ({float(item["score"]):.3f})'
-            for item in top_matches
-        )
 
         detected_label = top_result["label"]
         similarity_score = float(top_result["score"])
 
-        is_waste_detected = (
-            detected_label not in NON_WASTE_LABELS
+        second_score = (
+            float(results[1]["score"])
+            if len(results) > 1
+            else 0.0
         )
 
-        if not is_waste_detected:
+        top_matches_text = "; ".join(
+            f'{item["label"]} ({float(item["score"]):.3f})'
+            for item in top_matches
+        )
+
+        # --------------------------------------------------
+        # Determine whether classification is sufficiently
+        # distinguishable from competing classifications.
+        # --------------------------------------------------
+
+        score_margin = similarity_score - second_score
+
+        uncertain = (
+            similarity_score < 0.20
+            or score_margin < 0.03
+        )
+
+        if uncertain:
 
             return {
-                "is_waste_detected": False,
-                "detected_category": "No visible waste detected",
+                "is_waste_detected": None,
+                "detected_category": "Uncertain / Unclassified",
                 "suggested_risk": "Not assessed",
                 "confidence": similarity_score,
                 "observations": (
-                    "The image does not clearly match "
-                    "any of the supported waste categories. "
-                    f"Top CLIP matches: {top_matches_text}."
+                    "The image could not be classified reliably. "
+                    "The automated classification is inconclusive. "
+                    f"Leading matches: {top_matches_text}."
+                ),
+                "recommended_action": (
+                    "Request a clearer photograph and arrange "
+                    "manual environmental assessment."
+                ),
+                "requires_human_review": True,
+                "incident_context": incident_context,
+                "model_name": MODEL_NAME
+            }
+
+        # --------------------------------------------------
+        # Non-environmental scenes
+        # --------------------------------------------------
+
+        if detected_label in NON_ENVIRONMENTAL_LABELS:
+
+            return {
+                "is_waste_detected": False,
+                "detected_category": "No clear environmental incident detected",
+                "suggested_risk": "Not assessed",
+                "confidence": similarity_score,
+                "observations": (
+                    "The image does not clearly show a supported "
+                    "environmental incident category."
                 ),
                 "recommended_action": (
                     "Request a clearer photograph showing "
@@ -180,28 +285,54 @@ def analyze_incident_image(image_path, incident_details=None):
                 "model_name": MODEL_NAME
             }
 
-        detected_category = WASTE_CATEGORY_MAP.get(
+        # --------------------------------------------------
+        # Environmental incident detected
+        # --------------------------------------------------
+
+        detected_category = ENVIRONMENTAL_CATEGORY_MAP.get(
             detected_label,
-            "Other / Unknown"
+            "Other Environmental Incident"
         )
 
+        is_fire = any(
+            word in detected_label.lower()
+            for word in ("fire", "burning", "smoke", "campfire")
+        )
+
+        is_spill = any(
+            word in detected_label.lower()
+            for word in ("spill", "oil", "fuel", "chemical", "leaking")
+        )
+
+        if is_fire:
+            incident_type = "Fire / Smoke"
+
+        elif is_spill:
+            incident_type = "Spill / Leak"
+
+        elif "water" in detected_label.lower():
+            incident_type = "Water Pollution"
+
+        else:
+            incident_type = "Solid Waste / Environmental Pollution"
+
         observations = (
-            f"The image most closely matches "
-            f"{detected_category.lower()}. "
-            f"CLIP similarity score: "
-            f"{similarity_score:.3f}. "
-            f"Top matches: {top_matches_text}."
+            f"The image classification suggests a possible "
+            f"{detected_category.lower()} incident. "
+            "This is an automated preliminary finding "
+            "and requires physical verification."
         )
 
         return {
             "is_waste_detected": True,
             "detected_category": detected_category,
+            "incident_type": incident_type,
             "suggested_risk": "Not assessed",
             "confidence": similarity_score,
             "observations": observations,
             "recommended_action": (
                 "Refer the incident to a Response Officer "
-                "for physical verification and assessment."
+                "for verification and environmental assessment."
             ),
             "requires_human_review": True,
             "incident_context": incident_context,
@@ -213,6 +344,7 @@ def analyze_incident_image(image_path, incident_details=None):
         return {
             "is_waste_detected": None,
             "detected_category": "Analysis unavailable",
+            "incident_type": "Unclassified",
             "suggested_risk": "Not assessed",
             "confidence": None,
             "observations": str(error),

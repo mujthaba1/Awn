@@ -26,7 +26,12 @@ from modules.date_utils import (
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-def generate_incident_pdf(incident, updates):
+def generate_incident_pdf(
+    incident,
+    updates,
+    ai_assessment=None,
+    llm_assessment=None
+):
 
     buffer = BytesIO()
 
@@ -58,6 +63,35 @@ def generate_incident_pdf(incident, updates):
 
     body_style = styles["BodyText"]
 
+    section_style = ParagraphStyle(
+        "AwnSection",
+        parent=styles["Heading2"],
+        fontSize=11,
+        textColor=colors.white,
+        fontName="Helvetica-Bold",
+        spaceAfter=0
+    )
+
+    def add_section(title):
+
+        section = Table(
+            [[Paragraph(title, section_style)]],
+            colWidths=[174 * mm]
+        )
+
+        section.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#176B45")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 9),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ("LINEBELOW", (0, 0), (-1, -1), 1, colors.HexColor("#0D5033"))
+        ]))
+
+        story.append(Spacer(1, 12))
+        story.append(section)
+        story.append(Spacer(1, 7))
+
     def safe_text(value):
         return escape(str(value or "Not provided")).replace(
             "\n", "<br/>"
@@ -84,7 +118,7 @@ def generate_incident_pdf(incident, updates):
 
     story.append(Spacer(1, 12))
 
-    story.append(Paragraph("Incident Information", heading_style))
+    add_section("01. Incident Information")
 
     incident_data = [
         ["Field", "Details"],
@@ -130,7 +164,7 @@ def generate_incident_pdf(incident, updates):
     story.append(incident_table)
 
     # Location
-    story.append(Paragraph("Incident Location", heading_style))
+    add_section("02. Incident Location")
 
     latitude = incident["latitude"]
     longitude = incident["longitude"]
@@ -160,13 +194,13 @@ def generate_incident_pdf(incident, updates):
         ))
 
     # Photograph
-    story.append(Paragraph("Reported Photograph", heading_style))
+    add_section("03. Reported Photograph")
 
     image_path = incident["image_path"]
 
     if image_path:
 
-        full_image_path = BASE_DIR / image_path
+        full_image_path = BASE_DIR / "modules" / image_path
 
         if full_image_path.exists():
 
@@ -187,8 +221,106 @@ def generate_incident_pdf(incident, updates):
             body_style
         ))
 
+        # --------------------------------------------------
+    # AI IMAGE ASSESSMENT
+    # --------------------------------------------------
+
+    story.append(
+        add_section("04. AI Image Assessment")
+    )
+
+    def get_value(record, field, default=None):
+        if record is None:
+            return default
+
+        try:
+            return record[field]
+        except (KeyError, IndexError, TypeError):
+            return default
+
+    if ai_assessment:
+
+        story.append(Paragraph(
+            f"<b>Assessment Status:</b> "
+            f"{safe_text(get_value(ai_assessment, 'assessment_status', 'Not available'))}",
+            body_style
+        ))
+
+        story.append(Paragraph(
+            f"<b>Detected Category:</b> "
+            f"{safe_text(get_value(ai_assessment, 'detected_category'))}",
+            body_style
+        ))
+
+        story.append(Paragraph(
+            f"<b>Preliminary Observations:</b> "
+            f"{safe_text(get_value(ai_assessment, 'observations'))}",
+            body_style
+        ))
+
+        story.append(Paragraph(
+            f"<b>Recommended Initial Action:</b> "
+            f"{safe_text(get_value(ai_assessment, 'recommended_action'))}",
+            body_style
+        ))
+
+        story.append(Paragraph(
+            f"<b>Human Verification Required:</b> "
+            f"{'Yes' if get_value(ai_assessment, 'requires_human_review') else 'No'}",
+            body_style
+        ))
+
+    else:
+        story.append(Paragraph(
+            "AI image assessment is not available.",
+            body_style
+        ))
+
+    # --------------------------------------------------
+    # LOCAL AI ENVIRONMENTAL ASSESSMENT
+    # --------------------------------------------------
+
+    story.append(
+        add_section("05. Environmental Assessment")
+    )
+
+    if llm_assessment:
+
+        story.append(Paragraph(
+            f"<b>Assessment Status:</b> "
+            f"{safe_text(get_value(llm_assessment, 'assessment_status', 'Not available'))}",
+            body_style
+        ))
+
+        fields = [
+            ("AI Observations", "observations"),
+            ("Potential Environmental Concerns", "potential_concerns"),
+            ("Missing Information", "missing_information"),
+            ("Recommended Actions", "recommended_actions")
+        ]
+
+        for label, field in fields:
+
+            story.append(Paragraph(
+                f"<b>{label}:</b>",
+                body_style
+            ))
+
+            story.append(Paragraph(
+                safe_text(get_value(llm_assessment, field)),
+                body_style
+            ))
+
+            story.append(Spacer(1, 5))
+
+    else:
+        story.append(Paragraph(
+            "Environmental assessment is not available.",
+            body_style
+        ))
+
     # Officer response history
-    story.append(Paragraph("Officer Response History", heading_style))
+    add_section("06. Officer Response History")
 
     if updates:
 

@@ -9,7 +9,7 @@ from database import (
     record_incident_update,
     get_ai_assessment,
     get_llm_assessment,
-    get_incident_updates
+    get_incident_updates,
 )
 
 from modules.date_utils import (
@@ -19,6 +19,7 @@ from modules.date_utils import (
 
 from modules.pdf_reports import generate_incident_pdf
 from modules.ui import show_header
+
 
 from pathlib import Path
 
@@ -210,11 +211,11 @@ def show_handler_dashboard():
         st.write("Not provided")
 
     # --------------------------------------------------
-    # AI Image Assessment
+    # AI Environmental Incident Classification
     # --------------------------------------------------
 
     st.markdown("---")
-    st.subheader("AI Image Assessment")
+    st.subheader("AI Environmental Incident Assessment")
 
     ai_assessment = get_ai_assessment(
         selected_incident["incident_id"]
@@ -223,66 +224,63 @@ def show_handler_dashboard():
     if ai_assessment:
 
         if ai_assessment["assessment_status"] == "Failed":
-            st.warning("AI image analysis could not be completed.")
+
+            st.warning(
+                "AI image analysis could not be completed. "
+                "Manual assessment is required."
+            )
 
         else:
+
             if ai_assessment["is_waste_detected"] == 1:
-                st.success("Potential environmental waste detected.")
+                st.success(
+                    "Potential environmental incident identified."
+                )
+
             elif ai_assessment["is_waste_detected"] == 0:
-                st.warning("Image may not show a supported waste category.")
+                st.warning(
+                    "No clear environmental incident was identified "
+                    "by the image classification."
+                )
+
             else:
-                st.info("Waste detection result is unavailable.")
-
-            col1, col2 = st.columns(2)
-
-            with col1:
-                st.markdown("**AI-Detected Category**")
-                st.write(
-                    ai_assessment["detected_category"]
-                    or "Not available"
+                st.warning(
+                    "Environmental incident classification is uncertain."
                 )
 
-                st.markdown("**Similarity Score**")
-                if ai_assessment["confidence"] is not None:
-                    st.write(
-                        f'{ai_assessment["confidence"]:.3f}'
-                    )
-                else:
-                    st.write("Not available")
+            st.markdown("**Environmental Incident Classification**")
 
-            with col2:
-                st.markdown("**Suggested Risk**")
-                st.write(
-                    ai_assessment["suggested_risk"]
-                    or "Not assessed"
-                )
+            st.write(
+                ai_assessment["detected_category"]
+                or "Not available"
+            )
 
-                st.markdown("**Human Review Required**")
-                st.write(
-                    "Yes"
-                    if ai_assessment["requires_human_review"]
-                    else "No"
-                )
+            st.markdown("**Preliminary Observations**")
 
-            st.markdown("**AI Observations**")
             st.write(
                 ai_assessment["observations"]
                 or "No observations available."
             )
 
-            st.markdown("**Recommended Action**")
+            st.markdown("**Recommended Initial Action**")
+
             st.write(
                 ai_assessment["recommended_action"]
-                or "No recommendation available."
+                or "Manual assessment required."
             )
 
-            st.caption(
-                f'Model: {ai_assessment["model_name"] or "Unknown"}'
+            st.markdown("**Human Verification**")
+
+            st.info(
+                "A Response Officer must physically verify "
+                "the incident before confirming its classification."
             )
 
     else:
+
         st.info(
-            "AI assessment has not yet been generated for this incident."
+            "AI image assessment has not yet been generated "
+            "for this incident."
         )
 
 
@@ -291,7 +289,7 @@ def show_handler_dashboard():
     # --------------------------------------------------
 
     st.markdown("---")
-    st.subheader("Environmental Assessment (Local AI)")
+    st.subheader("Environmental Assessment")
 
     llm_assessment = get_llm_assessment(
         selected_incident["incident_id"]
@@ -300,12 +298,18 @@ def show_handler_dashboard():
     if llm_assessment:
 
         if llm_assessment["assessment_status"] == "Failed":
+
             st.warning(
-                "Local AI environmental assessment could not be completed."
+                "Local AI environmental assessment could not "
+                "be completed. Manual review is required."
             )
 
         else:
-            with st.expander("View Environmental Assessment", expanded=True):
+
+            with st.expander(
+                "View Environmental Assessment",
+                expanded=True
+            ):
 
                 st.markdown("**AI Observations**")
                 st.write(
@@ -316,31 +320,27 @@ def show_handler_dashboard():
                 st.markdown("**Potential Environmental Concerns**")
                 st.write(
                     llm_assessment["potential_concerns"]
-                    or "None identified"
+                    or "Not available"
                 )
 
                 st.markdown("**Missing Information**")
                 st.write(
                     llm_assessment["missing_information"]
-                    or "None identified"
+                    or "Not available"
                 )
 
                 st.markdown("**Recommended Actions**")
                 st.write(
                     llm_assessment["recommended_actions"]
-                    or "No recommendations available"
-                )
-
-                st.caption(
-                    f'Model: {llm_assessment["model_name"] or "Unknown"}'
+                    or "Not available"
                 )
 
     else:
+
         st.info(
-            "Local AI environmental assessment is not available for this incident."
+            "Environmental assessment is not yet available."
         )
 
-    
     # Incident photograph
     st.divider()
     st.write("**Reported Photograph**")
@@ -584,9 +584,15 @@ def show_handler_dashboard():
 
     incident_data = dict(selected_incident)
 
+    ai_assessment = get_ai_assessment(incident_id)
+
+    llm_assessment = get_llm_assessment(incident_id)
+
     pdf_data = generate_incident_pdf(
         incident_data,
-        updates
+        updates,
+        ai_assessment=ai_assessment,
+        llm_assessment=llm_assessment
     )
 
     st.download_button(

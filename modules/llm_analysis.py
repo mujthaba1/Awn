@@ -1,7 +1,6 @@
 
 import json
 import urllib.request
-import urllib.error
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 MODEL_NAME = "qwen3:4b"
@@ -12,52 +11,97 @@ def analyze_incident_context(clip_analysis):
     incident_context = clip_analysis.get("incident_context", {})
 
     image_findings = {
-        "waste_detected": clip_analysis.get("is_waste_detected"),
+        "environmental_incident_detected": (
+            clip_analysis.get("is_waste_detected")
+        ),
+        "incident_type": clip_analysis.get("incident_type"),
         "suggested_category": clip_analysis.get("detected_category"),
-        "image_observations": clip_analysis.get("observations")
+        "preliminary_observations": clip_analysis.get("observations"),
+        "requires_human_review": (
+            clip_analysis.get("requires_human_review", True)
+        )
     }
 
     prompt = f"""
 /no_think
 
 You are an environmental assessment assistant
-for the Awn environmental reporting platform in Al Dhafra.
+for the Awn environmental reporting platform
+in Al Dhafra, Abu Dhabi.
 
-Prepare a preliminary environmental assessment for a
-Response Officer.
+Prepare a preliminary environmental assessment
+for a Response Officer.
 
-INCIDENT INFORMATION:
+INCIDENT INFORMATION PROVIDED BY THE REPORTER:
 {json.dumps(incident_context, indent=2)}
 
-IMAGE CLASSIFICATION FINDINGS:
+AUTOMATED IMAGE CLASSIFICATION FINDINGS:
 {json.dumps(image_findings, indent=2)}
 
-IMPORTANT GUIDELINES:
+ASSESSMENT INSTRUCTIONS:
 
-1. The image classification is an automated suggestion,
-   not a confirmed identification.
-2. You have not independently inspected the photograph.
-3. Distinguish reporter-provided information from
-   automated image classification.
-4. Do not invent details.
-5. Do not claim toxicity, pollution, contamination,
+GENERAL:
+1. This is a preliminary assessment, not a final decision.
+2. You have not independently viewed the photograph.
+3. Treat image classification as a suggestion, not confirmed fact.
+4. Clearly distinguish reported information from AI findings.
+5. Do not invent observations or missing details.
+6. Do not claim toxicity, contamination, pollution,
    wildlife harm or health hazards without evidence.
-6. Do not assign a final environmental risk rating.
-7. Use clear, professional, human-readable language.
-8. Do not include confidence scores, percentages,
-   numerical weights or technical model information.
-9. If information is unavailable, explicitly say so.
-10. Recommend physical inspection where appropriate.
+7. Do not assign a final environmental risk rating.
+8. Use professional, clear, human-readable language.
+9. Do not include model names, similarity scores,
+   percentages, numerical weights or technical terminology.
 
-Return ONLY a valid JSON object with exactly these
-four string fields:
+INCIDENT TYPES:
+
+SOLID WASTE:
+Consider waste accumulation, possible sharp objects,
+improper disposal and the need to identify waste materials.
+
+FIRE AND SMOKE:
+Consider whether the fire may still be active,
+smoke exposure, nearby vegetation and potential fire spread.
+Recommend keeping people away and notifying the appropriate
+emergency or response authority if an active fire is reported.
+Never assume the fire is extinguished.
+
+OIL AND FUEL SPILLS:
+Consider the affected surface, possible movement towards
+soil, drainage systems or water, and the need to identify
+the substance and approximate affected area.
+Recommend preventing contact and notifying the appropriate
+response team. Do not recommend untrained cleanup.
+
+CHEMICAL SPILLS:
+Consider unknown substances, leaking containers,
+potential exposure and the need for specialist handling.
+Recommend avoiding contact and arranging qualified inspection.
+
+WATER POLLUTION:
+Consider the affected water body, visible discharge,
+discolouration and possible sources.
+Do not claim contamination without verification.
+
+OTHER ENVIRONMENTAL INCIDENTS:
+Describe the available information and recommend
+appropriate physical inspection.
+
+OUTPUT REQUIREMENTS:
+
+Return ONLY a valid JSON object with exactly
+these four string fields:
 
 {{
-  "observations": "A concise summary of the reported incident and available image classification findings.",
-  "potential_concerns": "Environmental concerns that may warrant investigation, without presenting assumptions as facts.",
-  "missing_information": "Important information that a Response Officer should verify.",
-  "recommended_actions": "Practical next steps for the Response Officer."
+    "observations": "Summarise the reported incident and tentative image classification.",
+    "potential_concerns": "Describe possible environmental concerns requiring verification.",
+    "missing_information": "Identify the information required for proper assessment.",
+    "recommended_actions": "Provide practical and appropriate next steps for the Response Officer."
 }}
+
+Each field must contain meaningful, concise text.
+Do not repeat the same information unnecessarily.
+If evidence is insufficient, explicitly state that.
 """
 
     payload = {
@@ -95,6 +139,7 @@ four string fields:
     )
 
     try:
+
         with urllib.request.urlopen(
             request,
             timeout=300
@@ -114,9 +159,15 @@ four string fields:
         ]
 
         for field in required_fields:
+
             if not isinstance(analysis.get(field), str):
                 raise ValueError(
                     f"Invalid or missing assessment field: {field}"
+                )
+
+            if not analysis[field].strip():
+                raise ValueError(
+                    f"Empty assessment field: {field}"
                 )
 
         return {
