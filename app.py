@@ -7,7 +7,7 @@ from database import init_db
 from auth import register_user, login_user
 
 from modules.handler_dashboard import show_handler_dashboard
-from modules.ui import show_logout
+from modules.ui import show_logout, show_sidebar_user
 from modules.admin_dashboard import show_admin_dashboard
 from modules.user_dashboard import show_user_dashboard
 
@@ -224,7 +224,7 @@ if st.session_state.user is None:
     show_authentication()
 
 else:
-
+    show_sidebar_user()
     show_logout()
 
     role = st.session_state.user["role"]

@@ -34,6 +34,14 @@ CANDIDATE_LABELS = [
     "mixed household garbage and rubbish dumped outdoors",
     "hazardous waste and chemical waste containers",
 
+    # Desert and campsite litter
+    "plastic bags and bottles scattered across desert sand",
+    "rubbish and discarded packaging scattered around a desert campsite",
+    "litter dumped on open desert ground",
+    "food wrappers and plastic containers scattered on sand",
+    "a pile of mixed rubbish in a desert landscape",
+    "scattered human waste and litter in a natural outdoor area",
+
     # Fire and smoke
     "an active fire burning grass or dry vegetation",
     "an active wildfire or desert vegetation fire",

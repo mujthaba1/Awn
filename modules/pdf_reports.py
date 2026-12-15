@@ -221,12 +221,13 @@ def generate_incident_pdf(
             body_style
         ))
 
-        # --------------------------------------------------
-    # AI IMAGE ASSESSMENT
+    
+    # --------------------------------------------------
+    # UNIFIED AI ENVIRONMENTAL ASSESSMENT
     # --------------------------------------------------
 
     story.append(
-        add_section("04. AI Image Assessment")
+        add_section("04. AI Environmental Assessment")
     )
 
     def get_value(record, field, default=None):
@@ -238,6 +239,12 @@ def generate_incident_pdf(
         except (KeyError, IndexError, TypeError):
             return default
 
+    # 1. CLIP image analysis
+    story.append(Paragraph(
+        "<b>1. AwnEye (Image Analysis)</b>",
+        heading_style
+    ))
+
     if ai_assessment:
 
         story.append(Paragraph(
@@ -247,42 +254,46 @@ def generate_incident_pdf(
         ))
 
         story.append(Paragraph(
-            f"<b>Detected Category:</b> "
-            f"{safe_text(get_value(ai_assessment, 'detected_category'))}",
+            f"<b>Environmental Incident Classification:</b> "
+            f"{safe_text(get_value(ai_assessment, 'detected_category', 'Not available'))}",
             body_style
         ))
 
         story.append(Paragraph(
-            f"<b>Preliminary Observations:</b> "
-            f"{safe_text(get_value(ai_assessment, 'observations'))}",
+            f"<b>Image Observations:</b> "
+            f"{safe_text(get_value(ai_assessment, 'observations', 'Not available'))}",
             body_style
         ))
 
         story.append(Paragraph(
-            f"<b>Recommended Initial Action:</b> "
-            f"{safe_text(get_value(ai_assessment, 'recommended_action'))}",
+            f"<b>Preliminary Recommended Action:</b> "
+            f"{safe_text(get_value(ai_assessment, 'recommended_action', 'Not available'))}",
             body_style
         ))
+
+        human_review = get_value(
+            ai_assessment, 'requires_human_review'
+        )
 
         story.append(Paragraph(
             f"<b>Human Verification Required:</b> "
-            f"{'Yes' if get_value(ai_assessment, 'requires_human_review') else 'No'}",
+            f"{'Yes' if human_review else 'No'}",
             body_style
         ))
 
     else:
         story.append(Paragraph(
-            "AI image assessment is not available.",
+            "AI image analysis is not available.",
             body_style
         ))
 
-    # --------------------------------------------------
-    # LOCAL AI ENVIRONMENTAL ASSESSMENT
-    # --------------------------------------------------
+    story.append(Spacer(1, 10))
 
-    story.append(
-        add_section("05. Environmental Assessment")
-    )
+    # 2. Qwen3 environmental interpretation
+    story.append(Paragraph(
+        "<b>2. AwnAI (Environmental Interpretation)</b>",
+        heading_style
+    ))
 
     if llm_assessment:
 
@@ -307,7 +318,7 @@ def generate_incident_pdf(
             ))
 
             story.append(Paragraph(
-                safe_text(get_value(llm_assessment, field)),
+                safe_text(get_value(llm_assessment, field, "Not available")),
                 body_style
             ))
 
@@ -315,9 +326,26 @@ def generate_incident_pdf(
 
     else:
         story.append(Paragraph(
-            "Environmental assessment is not available.",
+            "AwnAI environmental interpretation is not available.",
             body_style
         ))
+
+    story.append(Spacer(1, 10))
+
+    # 3. Assessment transparency and human verification
+    story.append(Paragraph(
+        "<b>3. Assessment Limitations and Human Verification</b>",
+        heading_style
+    ))
+
+    story.append(Paragraph(
+        "AwnEye analyses the submitted photograph. AwnAI interprets "
+        "the image-analysis findings together with the reporter's "
+        "information; it does not independently analyse the photograph. "
+        "Both assessments are preliminary and must be reviewed by a "
+        "Response Officer before the incident classification is confirmed.",
+        body_style
+    ))
 
     # Officer response history
     add_section("06. Officer Response History")

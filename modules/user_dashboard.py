@@ -4,6 +4,7 @@ import uuid
 
 from pathlib import Path
 from streamlit_geolocation import streamlit_geolocation
+from PIL import Image, ImageOps
 
 from database import (
     get_connection,
@@ -13,23 +14,22 @@ from database import (
 )
 
 from modules.date_utils import format_display_date
-from modules.ui import show_header
+from modules.ui import show_header, show_sidebar_navigation
 from modules.image_analysis import analyze_incident_image
 from modules.llm_analysis import analyze_incident_context
 
-base_dir = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 @st.dialog("Incident Details", width="large")
 def show_incident_details(incident):
 
-    base_dir = BASE_DIR
-
     st.subheader(incident["category"] or "Environmental Incident")
 
-    image_path = base_dir / incident["image_path"]
+    image_path = BASE_DIR / incident["image_path"]
 
     if image_path.exists():
-        st.image(str(image_path), use_container_width=True)
+        #st.image(str(image_path), use_container_width=True)
+        st.image(str(image_path), width=250)
 
     col1, col2 = st.columns(2)
 
@@ -118,6 +118,18 @@ def show_user_dashboard():
         "Help keep Al Dhafra clean. Report litter, "
         "participate in cleanups and make a difference."
     )
+    
+    page = show_sidebar_navigation(
+        "AWN | COMMUNITY",
+        [
+            "Home",
+            "Report Incident",
+            "Clean Up",
+            "Leaderboard",
+            "My Contributions"
+        ],
+        "user_dashboard_page"
+    )
 
     with get_connection() as conn:
 
@@ -146,18 +158,8 @@ def show_user_dashboard():
 
     st.divider()
 
-    tab_home, tab_report, tab_cleanup, tab_leaderboard, tab_contributions = st.tabs(
-        [
-            "Home",
-            "Report Incident",
-            "Clean Up",
-            "Leaderboard",
-            "My Contributions"
-        ]
-    )
-
     # HOME
-    with tab_home:
+    if page == "Home":
 
         st.subheader("Welcome to Awn")
 
@@ -167,7 +169,7 @@ def show_user_dashboard():
         )
 
     # REPORT INCIDENT
-    with tab_report:
+    elif page == "Report Incident":
 
         st.subheader("Submit an Environmental Incident")
 
@@ -486,11 +488,7 @@ def show_user_dashboard():
 
                     try:
 
-                        base_dir = Path(__file__).resolve().parent
-
-                        upload_dir = (
-                            base_dir / "uploads" / "incidents"
-                        )
+                        upload_dir = BASE_DIR / "uploads" / "incidents"
 
                         upload_dir.mkdir(
                             parents=True,
@@ -518,7 +516,7 @@ def show_user_dashboard():
                             longitude=st.session_state.awn_longitude,
                             risk_level=risk_level,
                             image_path=str(
-                                image_path.relative_to(base_dir)
+                                image_path.relative_to(BASE_DIR)
                             ),
                             area=area.strip(),
                             location_description=location_description.strip(),
@@ -610,7 +608,7 @@ def show_user_dashboard():
                         )
 
     # CLEAN UP EVENTS
-    with tab_cleanup:
+    elif page == "Clean Up":
 
         st.subheader("Community Cleanup Events")
 
@@ -621,7 +619,7 @@ def show_user_dashboard():
         )
 
     # MY CONTRIBUTIONS
-    with tab_contributions:
+    elif page == "My Contributions":
 
         st.subheader("My Contributions")
 
@@ -636,6 +634,14 @@ def show_user_dashboard():
                     risk_level,
                     status,
                     image_path,
+                    area,
+                    location_description,
+                    landmark,
+                    waste_type,
+                    estimated_quantity,
+                    quantity_unit,
+                    affected_area,
+                    affected_area_unit,
                     latitude,
                     longitude,
                     created_at
@@ -648,48 +654,52 @@ def show_user_dashboard():
 
         if reports:
 
-            columns = st.columns(2)
+            columns = st.columns(4)
 
             for index, report in enumerate(reports):
 
                 incident = dict(report)
 
-                with columns[index % 2]:
-
+                with columns[index % 4]:
                     with st.container(border=True):
 
-                        base_dir = Path(__file__).resolve().parent
-
-                        image_path = (
-                            base_dir / incident["image_path"]
-                        )
+                        image_path = BASE_DIR / Path(incident["image_path"])
 
                         if image_path.exists():
+                            with Image.open(image_path) as img:
+                                card_image = ImageOps.fit(img.convert("RGB"), (480, 300))
+                        else:
+                            card_image = Image.new("RGB", (480, 300), "#e5e5e5")
 
-                            st.image(
-                                str(image_path),
-                                use_container_width=True
-                            )
+                        st.image(card_image, use_container_width=True)
 
                         st.markdown(
-                            f"**{incident['category']}**"
+                            f"""
+                            <div style="
+                                height: 3em;
+                                line-height: 1.5em;
+                                overflow: hidden;
+                                font-weight: 600;
+                            ">
+                                {incident['category']}
+                            </div>
+                            """,
+                            unsafe_allow_html=True
                         )
 
                         st.caption(
                             format_display_date(incident["created_at"])
                         )
 
-                        st.write(
-                            f"Status: {incident['status']}"
-                        )
+                        st.write(f"Status: {incident['status']}")
 
                         if st.button(
                             "View Details",
                             key=f"view_incident_{incident['incident_id']}",
                             use_container_width=True
                         ):
-
                             show_incident_details(incident)
+
 
         else:
 
@@ -698,40 +708,9 @@ def show_user_dashboard():
             )
 
     # LEADERBOARD TAB
-    with tab_leaderboard:
+    elif page == "Leaderboard":
 
         st.subheader("Community Leaderboard")
         st.info(
             "The community leaderboard will be introduced soon."
         )
-
-    # CONTRIBUTIONS TAB
-    with tab_contributions:
-
-        st.subheader("My Contributions")
-
-        with get_connection() as conn:
-
-            reports = conn.execute(
-                """
-                SELECT incident_id, category, status, created_at
-                FROM incidents
-                WHERE user_id = ?
-                ORDER BY created_at DESC
-                """,
-                (user["user_id"],)
-            ).fetchall()
-
-        if reports:
-
-            st.dataframe(
-                [dict(row) for row in reports],
-                use_container_width=True,
-                hide_index=True
-            )
-
-        else:
-
-            st.info(
-                "You have not submitted any incidents yet."
-            )
