@@ -1,5 +1,8 @@
-
 import sqlite3
+import re
+from datetime import datetime, timedelta, time, timezone
+from zoneinfo import ZoneInfo
+
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -591,6 +594,608 @@ def get_incident_updates(incident_id):
             """,
             (incident_id,)
         ).fetchall()
+
+
+
+
+def get_habib_database_context(
+    question,
+    previous_question=None,
+    active_incident_id=None
+):
+    """
+    Retrieve factual Awn database information for Habib.
+    SQLite created_at timestamps are stored in UTC.
+    User-facing date periods are interpreted in Dubai time.
+    """
+
+    import re
+    from datetime import datetime, timedelta, time, timezone
+    from zoneinfo import ZoneInfo
+
+    q = (question or "").lower().strip()
+    previous_q = (previous_question or "").lower()
+
+    dubai = ZoneInfo("Asia/Dubai")
+    now = datetime.now(dubai)
+
+    # ----------------------------------
+    # DATE FILTER
+    # ----------------------------------
+
+    start_local = None
+    end_local = None
+    period = "all time"
+
+    if "last week" in q:
+        monday = now.date() - timedelta(days=now.weekday())
+        start_local = datetime.combine(
+            monday - timedelta(days=7), time.min, tzinfo=dubai
+        )
+        end_local = datetime.combine(
+            monday, time.min, tzinfo=dubai
+        )
+        period = "last calendar week"
+
+    elif "this week" in q:
+        monday = now.date() - timedelta(days=now.weekday())
+        start_local = datetime.combine(
+            monday, time.min, tzinfo=dubai
+        )
+        end_local = now
+        period = "this week"
+
+    elif "yesterday" in q:
+        yesterday = now.date() - timedelta(days=1)
+        start_local = datetime.combine(
+            yesterday, time.min, tzinfo=dubai
+        )
+        end_local = datetime.combine(
+            now.date(), time.min, tzinfo=dubai
+        )
+        period = "yesterday"
+
+    elif "today" in q:
+        start_local = datetime.combine(
+            now.date(), time.min, tzinfo=dubai
+        )
+        end_local = now
+        period = "today"
+
+    elif any(term in q for term in [
+        "last 7 days", "past 7 days"
+    ]):
+        start_local = now - timedelta(days=7)
+        end_local = now
+        period = "last 7 days"
+
+    elif any(term in q for term in [
+        "past 1 month", "past one month",
+        "past month", "last 30 days"
+    ]):
+        start_local = now - timedelta(days=30)
+        end_local = now
+        period = "past 30 days"
+
+    elif "last month" in q:
+        first_day = now.date().replace(day=1)
+        previous_month = (
+            first_day - timedelta(days=1)
+        ).replace(day=1)
+
+        start_local = datetime.combine(
+            previous_month, time.min, tzinfo=dubai
+        )
+        end_local = datetime.combine(
+            first_day, time.min, tzinfo=dubai
+        )
+        period = "last calendar month"
+
+    elif "this month" in q:
+        first_day = now.date().replace(day=1)
+        start_local = datetime.combine(
+            first_day, time.min, tzinfo=dubai
+        )
+        end_local = now
+        period = "this month"
+
+    conditions = []
+    parameters = []
+
+    if start_local and end_local:
+        start_utc = start_local.astimezone(
+            timezone.utc
+        ).strftime("%Y-%m-%d %H:%M:%S")
+
+        end_utc = end_local.astimezone(
+            timezone.utc
+        ).strftime("%Y-%m-%d %H:%M:%S")
+
+        conditions.append("i.created_at >= ?")
+        parameters.append(start_utc)
+
+        conditions.append("i.created_at < ?")
+        parameters.append(end_utc)
+
+    # ----------------------------------
+    # STATUS FILTER
+    # ----------------------------------
+
+    status_filter = None
+
+    status_keywords = {
+        "under review": "Under Review",
+        "in progress": "In Progress",
+        "pending": "Pending",
+        "submitted": "Submitted",
+        "assigned": "Assigned",
+        "resolved": "Resolved",
+        "rejected": "Rejected"
+    }
+
+    for keyword, value in status_keywords.items():
+        if keyword in q:
+            status_filter = value
+            break
+
+    if any(word in q for word in [
+        "open", "unresolved", "outstanding"
+    ]):
+        conditions.append(
+            "i.status NOT IN ('Resolved', 'Rejected')"
+        )
+    elif status_filter:
+        conditions.append("i.status = ?")
+        parameters.append(status_filter)
+
+
+    # ----------------------------------
+    # RISK LEVEL FILTER
+    # ----------------------------------
+
+    risk_filter = None
+
+    if "high risk" in q or "high-risk" in q:
+        risk_filter = "High"
+    elif "medium risk" in q or "medium-risk" in q:
+        risk_filter = "Medium"
+    elif "low risk" in q or "low-risk" in q:
+        risk_filter = "Low"
+
+    if risk_filter:
+        conditions.append(
+            "LOWER(i.risk_level) = LOWER(?)"
+        )
+        parameters.append(risk_filter)
+
+
+    # ----------------------------------
+    # AREA AND CATEGORY FILTERS
+    # ----------------------------------
+
+    area_filter = None
+    category_filter = None
+
+    with get_connection() as conn:
+
+        areas = conn.execute("""
+            SELECT DISTINCT area
+            FROM incidents
+            WHERE area IS NOT NULL
+              AND TRIM(area) != ''
+        """).fetchall()
+
+        for row in areas:
+            area = row["area"]
+            if area.lower() in q:
+                area_filter = area
+                conditions.append("i.area = ?")
+                parameters.append(area)
+                break
+
+        categories = conn.execute("""
+            SELECT DISTINCT category
+            FROM incidents
+            WHERE category IS NOT NULL
+              AND TRIM(category) != ''
+        """).fetchall()
+
+        for row in categories:
+            category = row["category"]
+            if category.lower() in q:
+                category_filter = category
+                conditions.append("i.category = ?")
+                parameters.append(category)
+                break
+
+        # ----------------------------------
+        # INCIDENT ID AND CONVERSATION MEMORY
+        # ----------------------------------
+
+        incident_match = re.search(
+            r"\b(?:incident|report)\s*#?\s*(\d+)\b",
+            q
+        )
+
+        requested_incident_id = (
+            int(incident_match.group(1))
+            if incident_match else None
+        )
+
+        detail_intent = any(term in q for term in [
+            "incident details",
+            "full details",
+            "more details",
+            "tell me more",
+            "details of",
+            "describe the incident",
+            "where exactly",
+            "location of",
+            "where was",
+            "who reported",
+            "reported by",
+            "what was the description",
+            "what was reported",
+            "estimated quantity",
+            "affected area",
+            "landmark",
+            "current status",
+            "incident information"
+        ])
+
+        if requested_incident_id:
+            detail_intent = True
+
+        # Use the previously discussed incident for detail follow-ups.
+        if (
+            not requested_incident_id
+            and active_incident_id
+            and detail_intent
+        ):
+            requested_incident_id = int(active_incident_id)
+
+        if requested_incident_id:
+            conditions.append("i.incident_id = ?")
+            parameters.append(requested_incident_id)
+
+        where_clause = (
+            "WHERE " + " AND ".join(conditions)
+            if conditions else ""
+        )
+
+        # ----------------------------------
+        # QUESTION INTENTS
+        # ----------------------------------
+
+        count_intent = any(term in q for term in [
+            "how many", "number of", "count",
+            "total incidents", "total reports",
+            "how much"
+        ])
+
+        previous_count_intent = any(term in previous_q for term in [
+            "how many", "number of", "count",
+            "total incidents", "total reports"
+        ])
+
+        follow_up = q.startswith((
+            "what about", "how about", "and ", "what if"
+        ))
+
+        if follow_up and previous_count_intent:
+            count_intent = True
+
+        category_intent = any(term in q for term in [
+            "most common", "most reported",
+            "category breakdown", "categories",
+            "types of incidents"
+        ])
+
+        recent_intent = any(term in q for term in [
+            "recent incidents", "latest incidents",
+            "show incidents", "list incidents",
+            "show me incidents"
+        ])
+
+        risk_intent = any(term in q for term in [
+            "risk distribution", "risk breakdown",
+            "high risk", "highest risk",
+            "risk levels", "risk summary"
+        ])
+
+        workload_intent = any(term in q for term in [
+            "workload", "pending workload",
+            "response workload", "status breakdown",
+            "incidents by status", "response performance",
+            "how many are pending", "how many are assigned",
+            "how many are resolved"
+        ])
+
+        trend_intent = any(term in q for term in [
+            "trend", "trends", "over time",
+            "monthly incidents", "incidents per month"
+        ])
+
+        area_intent = any(term in q for term in [
+            "by area", "areas with most",
+            "which area", "area breakdown",
+            "geographic breakdown",
+            "geographical breakdown"
+        ])
+
+        # A question about a remembered incident can be short:
+        # "Where exactly?", "Who reported it?", etc.
+        if (
+            active_incident_id
+            and not requested_incident_id
+            and any(term in q for term in [
+                "where", "who", "location", "landmark",
+                "description", "quantity", "status",
+                "tell me more", "what was"
+            ])
+        ):
+            detail_intent = True
+            requested_incident_id = int(active_incident_id)
+
+            if "i.incident_id = ?" not in conditions:
+                conditions.append("i.incident_id = ?")
+                parameters.append(requested_incident_id)
+
+            where_clause = (
+                "WHERE " + " AND ".join(conditions)
+                if conditions else ""
+            )
+
+        if not any([
+            count_intent,
+            category_intent,
+            recent_intent,
+            detail_intent,
+            risk_intent,
+            workload_intent,
+            trend_intent,
+            area_intent
+        ]):
+            return None
+
+        results = []
+
+        # ----------------------------------
+        # INCIDENT COUNT
+        # ----------------------------------
+
+        if count_intent:
+            row = conn.execute(
+                f"""
+                SELECT COUNT(*) AS total
+                FROM incidents i
+                {where_clause}
+                """,
+                parameters
+            ).fetchone()
+
+            results.append(
+                f"FACT: Total matching incidents: {row['total']}. "
+                f"Reporting period: {period}. "
+                f"Status filter: {status_filter or 'None'}. "
+                f"Category filter: {category_filter or 'None'}. "
+                f"Area filter: {area_filter or 'None'}."
+            )
+
+        # ----------------------------------
+        # DETAILED INCIDENT RECORDS
+        # ----------------------------------
+
+        if recent_intent or detail_intent:
+
+            limit = 1 if requested_incident_id else 10
+
+            rows = conn.execute(
+                f"""
+                SELECT
+                    i.incident_id,
+                    i.category,
+                    i.description,
+                    i.area,
+                    i.location_description,
+                    i.landmark,
+                    i.waste_type,
+                    i.estimated_quantity,
+                    i.quantity_unit,
+                    i.affected_area,
+                    i.affected_area_unit,
+                    i.risk_level,
+                    i.status,
+                    i.created_at,
+                    i.latitude,
+                    i.longitude,
+                    u.name AS reporter_name
+                FROM incidents i
+                LEFT JOIN users u
+                    ON i.user_id = u.user_id
+                {where_clause}
+                ORDER BY i.created_at DESC
+                LIMIT ?
+                """,
+                parameters + [limit]
+            ).fetchall()
+
+            if rows:
+                for r in rows:
+                    results.append(
+                        f"""
+INCIDENT #{r['incident_id']}
+Category: {r['category'] or 'Not specified'}
+Description: {r['description'] or 'Not provided'}
+Area: {r['area'] or 'Not specified'}
+Location: {r['location_description'] or 'Not provided'}
+Landmark: {r['landmark'] or 'Not provided'}
+Waste type: {r['waste_type'] or 'Not specified'}
+Estimated quantity: {r['estimated_quantity'] or 'Not specified'} {r['quantity_unit'] or ''}
+Affected area: {r['affected_area'] or 'Not specified'} {r['affected_area_unit'] or ''}
+Risk level: {r['risk_level'] or 'Not assessed'}
+Status: {r['status'] or 'Not specified'}
+Reported by: {r['reporter_name'] or 'Unknown'}
+Reported at: {r['created_at']} UTC
+GPS latitude: {r['latitude'] if r['latitude'] is not None else 'Unavailable'}
+GPS longitude: {r['longitude'] if r['longitude'] is not None else 'Unavailable'}
+"""
+                    )
+            else:
+                results.append(
+                    "No matching incident records were found."
+                )
+
+        # ----------------------------------
+        # CATEGORY BREAKDOWN
+        # ----------------------------------
+
+        if category_intent:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    COALESCE(i.category, 'Unspecified') AS category,
+                    COUNT(*) AS total
+                FROM incidents i
+                {where_clause}
+                GROUP BY i.category
+                ORDER BY total DESC
+                LIMIT 10
+                """,
+                parameters
+            ).fetchall()
+
+            results.append(
+                "FACT: Category breakdown: " +
+                (
+                    "; ".join(
+                        f"{r['category']}: {r['total']}"
+                        for r in rows
+                    )
+                    if rows else "No matching incidents."
+                )
+            )
+
+        # ----------------------------------
+        # RISK DISTRIBUTION
+        # ----------------------------------
+
+        if risk_intent:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    COALESCE(i.risk_level, 'Not assessed') AS risk,
+                    COUNT(*) AS total
+                FROM incidents i
+                {where_clause}
+                GROUP BY i.risk_level
+                ORDER BY total DESC
+                """,
+                parameters
+            ).fetchall()
+
+            results.append(
+                "FACT: Risk distribution: " +
+                (
+                    "; ".join(
+                        f"{r['risk']}: {r['total']}"
+                        for r in rows
+                    )
+                    if rows else "No matching incidents."
+                )
+            )
+
+        # ----------------------------------
+        # RESPONSE WORKLOAD / STATUS SUMMARY
+        # ----------------------------------
+
+        if workload_intent:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    COALESCE(i.status, 'Unspecified') AS status,
+                    COUNT(*) AS total
+                FROM incidents i
+                {where_clause}
+                GROUP BY i.status
+                ORDER BY total DESC
+                """,
+                parameters
+            ).fetchall()
+
+            results.append(
+                "FACT: Incident status distribution: " +
+                (
+                    "; ".join(
+                        f"{r['status']}: {r['total']}"
+                        for r in rows
+                    )
+                    if rows else "No matching incidents."
+                )
+            )
+
+        # ----------------------------------
+        # AREA BREAKDOWN
+        # ----------------------------------
+
+        if area_intent:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    COALESCE(i.area, 'Unspecified') AS area,
+                    COUNT(*) AS total
+                FROM incidents i
+                {where_clause}
+                GROUP BY i.area
+                ORDER BY total DESC
+                LIMIT 10
+                """,
+                parameters
+            ).fetchall()
+
+            results.append(
+                "FACT: Area breakdown: " +
+                (
+                    "; ".join(
+                        f"{r['area']}: {r['total']}"
+                        for r in rows
+                    )
+                    if rows else "No matching incidents."
+                )
+            )
+
+        # ----------------------------------
+        # MONTHLY INCIDENT TRENDS
+        # ----------------------------------
+
+        if trend_intent:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    strftime('%Y-%m', i.created_at) AS month,
+                    COUNT(*) AS total
+                FROM incidents i
+                {where_clause}
+                GROUP BY strftime('%Y-%m', i.created_at)
+                ORDER BY month DESC
+                LIMIT 12
+                """,
+                parameters
+            ).fetchall()
+
+            results.append(
+                "FACT: Monthly incident trend: " +
+                (
+                    "; ".join(
+                        f"{r['month']}: {r['total']}"
+                        for r in rows
+                    )
+                    if rows else "No matching incidents."
+                )
+            )
+
+    return "\n".join(results) if results else None
+
 
 
 if __name__ == "__main__":

@@ -180,29 +180,29 @@ def show_header(title, description, show_role=False):
 
     user = st.session_state.user
 
-    st.markdown("""
-    <div style="
-        background: linear-gradient(120deg, #D8C19A, #E8D5AE);
-        padding: 24px 28px;
-        border-radius: 16px;
-        margin-bottom: 24px;
-    ">
-        <div style="
-            font-size: 28px;
-            font-weight: 800;
-            color: white;
-        ">
-            🌱 عون | Awn
-        </div>
-        <div style="
-            font-size: 14px;
-            color: white;
-            margin-top: 5px;
-        ">
-            Together for a cleaner Al Dhafra
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    # st.markdown("""
+    # <div style="
+    #     background: linear-gradient(120deg, #D8C19A, #E8D5AE);
+    #     padding: 24px 28px;
+    #     border-radius: 16px;
+    #     margin-bottom: 24px;
+    # ">
+    #     <div style="
+    #         font-size: 28px;
+    #         font-weight: 800;
+    #         color: white;
+    #     ">
+    #         🌱 عون | Awn
+    #     </div>
+    #     <div style="
+    #         font-size: 14px;
+    #         color: white;
+    #         margin-top: 5px;
+    #     ">
+    #         Together for a cleaner Al Dhafra
+    #     </div>
+    # </div>
+    # """, unsafe_allow_html=True)
 
     st.title(title)
     st.write(description)
@@ -249,12 +249,14 @@ def show_sidebar_navigation(title, items, state_key):
                     if st.session_state[state_key] == item
                     else "secondary"
                 ),
-                on_click=lambda selected=item: (
-                    st.session_state.update({state_key: selected})
+                on_click=(
+                    lambda selected=item, key=state_key:
+                        st.session_state.__setitem__(key, selected)
                 ),
             )
 
     return st.session_state[state_key]
+
 
 def show_sidebar_user():
 
@@ -262,16 +264,44 @@ def show_sidebar_user():
 
     with st.sidebar:
 
+        # AWN BRANDING
+        st.markdown(
+            """
+            <div style="
+                text-align: center;
+                padding: 18px 8px 14px 8px;
+                margin-bottom: 12px;
+            ">
+                <div style="
+                    font-size: 23px;
+                    font-weight: 800;
+                    color: #176B45;
+                ">
+                    🌱 عون | Awn
+                </div>
+                <div style="
+                    font-size: 12px;
+                    color: #6B7C72;
+                    margin-top: 5px;
+                ">
+                    Together for a cleaner Al Dhafra
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
         st.markdown("---")
 
+        # LOGGED-IN USER
         st.markdown(
             f"""
             <div style="
-                background: #E6F2EA;
+                background: #D8C19A;
                 padding: 12px 14px;
                 border-radius: 10px;
                 margin-bottom: 10px;
-                color: #176B45;
+                color: #FFFFFF;
                 font-weight: 600;
             ">
                 Welcome,<br>
@@ -281,7 +311,6 @@ def show_sidebar_user():
             unsafe_allow_html=True
         )
 
-        
 # --------------------------------------------------
 # LOGOUT
 # --------------------------------------------------

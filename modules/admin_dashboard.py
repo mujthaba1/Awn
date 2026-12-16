@@ -425,11 +425,11 @@ def show_admin_dashboard():
         #show_role=True
     )
 
-    show_admin_page_intro(
-        "Environmental Intelligence Centre",
-        "Monitor environmental incidents, assess risks and oversee "
-        "response operations across Al Dhafra."
-    )   
+    # show_admin_page_intro(
+    #     "Environmental Intelligence Centre",
+    #     "Monitor environmental incidents, assess risks and oversee "
+    #     "response operations across Al Dhafra."
+    # )   
 
     page = show_sidebar_navigation(
         "AWN | ADMINISTRATOR",
@@ -442,6 +442,45 @@ def show_admin_dashboard():
             "User Management"
         ],
         "admin_navigation"
+    )
+
+    page_intros = {
+        "Overview": (
+            "Environmental Intelligence Centre",
+            "Monitor environmental incidents, assess risks and oversee "
+            "response operations across Al Dhafra."
+        ),
+        "Geographic Analytics": (
+            "Geographic Intelligence",
+            "Explore incident locations, environmental hotspots and "
+            "geographical risk patterns."
+        ),
+        "Incident Trends": (
+            "Environmental Incident Trends",
+            "Track reporting activity and identify changes in "
+            "environmental incidents over time."
+        ),
+        "Risk & AI Insights": (
+            "AI & Environmental Risk Intelligence",
+            "Review AI assessments, risk classifications and incidents "
+            "requiring human attention."
+        ),
+        "Response Performance": (
+            "Response Operations",
+            "Monitor incident resolution, officer activity and "
+            "operational performance."
+        ),
+        "User Management": (
+            "Platform Administration",
+            "Manage registered users, platform access and assigned roles."
+        )
+    }
+
+    intro_title, intro_description = page_intros[page]
+
+    show_admin_page_intro(
+        intro_title,
+        intro_description
     )
 
     data = load_admin_analytics()
@@ -564,7 +603,8 @@ def show_admin_dashboard():
 
                     st.bar_chart(
                         risk_counts.set_index("Risk Level"),
-                        color="#D8A45B"
+                        #color="#D8A45B"
+                        color="#2E8B57"
                     )
 
                 else:
@@ -625,42 +665,33 @@ def show_admin_dashboard():
 
     elif page == "Geographic Analytics":
 
-        st.subheader("Geographic Incident Analytics")
-        st.caption(
-            "Explore incident concentrations, geographical "
-            "distribution and environmental hotspots."
-        )
-
         if df.empty:
 
             st.info("No incident data is available.")
         else:
 
-            col1, col2, col3, col4 = st.columns(4)
-
             geo_df = df.dropna(
                 subset=["latitude", "longitude"]
             )
 
-            col1.metric("Mapped Incidents", len(geo_df))
-            col2.metric("High-Risk Incidents", high_risk_count)
-            col3.metric(
-                "Areas Recorded",
+            show_admin_metrics([
+                ("Mapped Incidents", len(geo_df), "Incidents with GPS coordinates"),
+                ("High-Risk Incidents", high_risk_count, "Incidents classified as high risk"),
                 (
-                    df["area"].nunique()
-                    if "area" in df.columns
-                    else 0
-                )
-            )
-            col4.metric(
-                "Categories",
-                df["category"].nunique()
-            )
+                    "Areas Recorded",
+                    df["area"].nunique() if "area" in df.columns else 0,
+                    "Distinct reported areas"
+                ),
+                ("Categories", df["category"].nunique(), "Environmental incident categories")
+            ])
 
             st.divider()
 
             # Filters
-            st.subheader("Map Filters")
+            show_admin_section(
+                "Map Filters",
+                "Narrow down incidents by category, risk, status and reporting period."
+            )
 
             col1, col2 = st.columns(2)
 
@@ -763,6 +794,11 @@ def show_admin_dashboard():
 
             st.divider()
 
+            show_admin_section(
+                "Geographic Visualization",
+                "Choose how incident locations and concentrations are displayed."
+            )
+
             col1, col2 = st.columns([2, 1])
 
             with col1:
@@ -780,10 +816,9 @@ def show_admin_dashboard():
 
             with col2:
 
-                st.metric(
-                    "Filtered Incidents",
-                    len(filtered_df)
-                )
+                show_admin_metrics([
+                    ("Filtered Incidents", len(filtered_df), "Incidents matching the selected filters")
+                ])
 
             show_incident_map(
                 filtered_df,
@@ -792,7 +827,10 @@ def show_admin_dashboard():
 
             st.divider()
 
-            st.subheader("Incident Distribution by Area")
+            show_admin_section(
+                "Incident Distribution by Area",
+                "Compare reported incidents across different areas."
+            )
 
             if (
                 not filtered_df.empty
@@ -820,18 +858,15 @@ def show_admin_dashboard():
 
     elif page == "Incident Trends":
 
-        st.subheader("Incident Trends")
-        st.caption(
-            "Understand how environmental reporting activity "
-            "changes over time."
-        )
-
         if df.empty:
 
             st.info("No incident data is available.")
         else:
 
-            st.subheader("Monthly Incident Reports — Last 12 Months")
+            show_admin_section(
+                "Monthly Incident Reports",
+                "Reporting volume over the last 12 months."
+            )
 
             monthly_df = get_monthly_trends(df)
 
@@ -848,7 +883,10 @@ def show_admin_dashboard():
 
             st.divider()
 
-            st.subheader("Incident Reporting by Category")
+            show_admin_section(
+                "Incident Reporting by Category",
+                "Compare reporting activity across environmental incident categories."
+            )
 
             category_trend = (
                 df.dropna(subset=["created_at"])
@@ -871,7 +909,10 @@ def show_admin_dashboard():
 
             st.divider()
 
-            st.subheader("Reporting Activity by Day")
+            show_admin_section(
+                "Daily Reporting Activity",
+                "Daily incident submissions over the latest 30 days."
+            )
 
             daily_df = (
                 df.dropna(subset=["created_at"])
@@ -900,18 +941,15 @@ def show_admin_dashboard():
 
     elif page == "Risk & AI Insights":
 
-        st.subheader("Environmental Risk & AI Insights")
-        st.caption(
-            "Review incident risk classifications and AI assessment results."
-        )
-
+        # show_admin_section(
+        #     "Environmental Risk & AI Intelligence",
+        #     "Review incident risk classifications, AI assessment results "
+        #     "and incidents requiring human attention."
+        # )
+        
         ai_df = pd.DataFrame(
             [dict(row) for row in data["ai_assessments"]]
         )
-
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric("High-Risk Incidents", high_risk_count)
 
         completed_ai = (
             int(
@@ -926,24 +964,37 @@ def show_admin_dashboard():
             else 0
         )
 
-        col2.metric("Completed AI Assessments", completed_ai)
-
-        col3.metric(
-            "Human Review Required",
-            (
-                int(
-                    ai_df["requires_human_review"]
-                    .fillna(0)
-                    .astype(int)
-                    .sum()
-                )
-                if (
-                    not ai_df.empty
-                    and "requires_human_review" in ai_df.columns
-                )
-                else 0
+        human_review_count = (
+            int(
+                ai_df["requires_human_review"]
+                .fillna(0)
+                .astype(int)
+                .sum()
             )
+            if (
+                not ai_df.empty
+                and "requires_human_review" in ai_df.columns
+            )
+            else 0
         )
+
+        show_admin_metrics([
+            (
+                "High-Risk Incidents",
+                high_risk_count,
+                "Incidents classified as high risk"
+            ),
+            (
+                "Completed AI Assessments",
+                completed_ai,
+                "AI assessments successfully completed"
+            ),
+            (
+                "Human Review Required",
+                human_review_count,
+                "Assessments flagged for officer verification"
+            )
+        ])
 
         st.divider()
 
@@ -951,7 +1002,7 @@ def show_admin_dashboard():
 
         with col1:
 
-            st.subheader("Incident Risk Distribution")
+            show_admin_section("Incident Risk Distribution")
 
             if not df.empty:
 
@@ -971,7 +1022,7 @@ def show_admin_dashboard():
 
         with col2:
 
-            st.subheader("AI-Detected Categories")
+            show_admin_section("AI-Detected Categories")
 
             if (
                 not ai_df.empty
@@ -999,7 +1050,7 @@ def show_admin_dashboard():
 
         st.divider()
 
-        st.subheader("Latest AI Assessment Results")
+        show_admin_section("Latest AI Assessment Results")
 
         if not ai_df.empty:
 
@@ -1047,54 +1098,45 @@ def show_admin_dashboard():
 
     elif page == "Response Performance":
 
-        st.subheader("Response Performance")
-        st.caption(
-            "Monitor officer activity and incident resolution performance."
-        )
-
         resolution_stats = data["resolution_stats"]
 
         average_hours = resolution_stats["average_hours"]
 
-        col1, col2, col3, col4 = st.columns(4)
-
-        col1.metric(
-            "Total Incidents",
-            total_reports
+        show_admin_section(
+            "Response Performance Overview",
+            "Key indicators for incident resolution and officer activity."
         )
 
-        col2.metric(
-            "Resolved Incidents",
-            resolved_count
-        )
-
-        col3.metric(
-            "Recorded Officer Updates",
-            data["response_count"]
-        )
-
-        col4.metric(
-            "Resolution Rate",
-            f"{resolution_rate:.1f}%"
-        )
+        show_admin_metrics([
+            ("Total Incidents", total_reports, "All reported incidents"),
+            ("Resolved Incidents", resolved_count, "Incidents marked as resolved"),
+            ("Recorded Officer Updates", data["response_count"], "Total officer response updates"),
+            ("Resolution Rate", f"{resolution_rate:.1f}%", "Percentage of incidents resolved")
+        ])
 
         st.divider()
 
-        col1, col2 = st.columns(2)
-
-        col1.metric(
-            "Tracked Resolutions",
-            resolution_stats["resolved_count"]
+        show_admin_section(
+            "Resolution Time",
+            "Time taken to resolve incidents based on recorded officer updates."
         )
 
-        col2.metric(
-            "Average Resolution Time",
+        show_admin_metrics([
             (
-                f"{average_hours:.1f} hours"
-                if average_hours is not None
-                else "N/A"
+                "Tracked Resolutions",
+                resolution_stats["resolved_count"],
+                "Incidents with a recorded resolution update"
+            ),
+            (
+                "Average Resolution Time",
+                (
+                    f"{average_hours:.1f} hours"
+                    if average_hours is not None
+                    else "N/A"
+                ),
+                "Average time between incident submission and resolution"
             )
-        )
+        ])
 
         st.caption(
             "Resolution time is measured from incident submission "
@@ -1103,7 +1145,10 @@ def show_admin_dashboard():
 
         st.divider()
 
-        st.subheader("Incident Status Distribution")
+        show_admin_section(
+            "Incident Status Distribution",
+            "Current distribution of incidents by operational status."
+        )
 
         if not df.empty:
 
@@ -1120,7 +1165,10 @@ def show_admin_dashboard():
 
         st.divider()
 
-        st.subheader("Officer Activity")
+        show_admin_section(
+            "Officer Activity",
+            "Recorded updates and resolutions by Response Officer."
+        )
 
         with get_connection() as conn:
 
@@ -1172,8 +1220,6 @@ def show_admin_dashboard():
 
     elif page == "User Management":
 
-        st.subheader("Platform User Management")
-
         col1, col2, col3 = st.columns(3)
 
         col1.metric(
@@ -1218,7 +1264,10 @@ def show_admin_dashboard():
 
         st.divider()
 
-        st.subheader("Manage User Roles")
+        show_admin_section(
+            "Manage User Roles",
+            "Assign platform access and responsibilities to registered users."
+        )
 
         eligible_users = [
             dict(row)
