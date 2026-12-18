@@ -136,8 +136,8 @@ The platform was further developed with additional capabilities, including:
 Clone the repository:
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
-cd <YOUR_PROJECT_FOLDER>
+git clone https://github.com/mujthaba1/Awn
+cd Awn
 ```
 
 Install dependencies:
