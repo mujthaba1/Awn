@@ -1,0 +1,143 @@
+Questions
+
+Give me an overview of the current environmental incidents in Awn. How many are submitted, active and resolved?
+
+What should an officer consider before resolving a high-risk incident?
+
+What is the difference between submitted, under review and resolved incidents?
+
+Are there recurring environmental issues in Liwa?
+
+############################################################################
+
+1. Environmental incident overview
+Arabic:
+
+ما هو ملخص الحوادث البيئية المسجلة في منصة عون؟ وكم عدد الحوادث المقدمة والنشطة والمغلقة؟
+
+English:
+
+What is the overview of environmental incidents recorded in Awn? How many incidents are submitted, active and resolved?
+2. Fire incidents in Liwa
+Arabic:
+
+هل تم تسجيل أي حوادث حريق في منطقة ليوا؟ اعرض تفاصيل الحوادث وتاريخ تسجيلها ومستوى الخطورة.
+
+English:
+
+Have any fire incidents been reported in Liwa? Show the incident details, reporting dates and risk levels.
+3. AI assessment
+Arabic:
+
+اشرح نتائج تحليل عون آي وعون آي آي لآخر حادث تم الإبلاغ عنه. ماذا اكتشف الذكاء الاصطناعي وما الإجراءات التي أوصى بها؟
+
+English:
+
+Explain the AwnEye and AwnAI assessments of the latest reported incident. What did the AI identify, and what actions did it recommend?
+4. Response Officer priorities
+Arabic:
+
+ما هي الحوادث التي تتطلب اهتماماً عاجلاً من مسؤولي الاستجابة؟ وما الأسباب التي تجعلها ذات أولوية؟
+
+English:
+
+Which incidents require urgent attention from Response Officers, and why should they be prioritised?
+5. Community leaderboard
+Arabic:
+
+من هم أكثر المساهمين نشاطاً في مجتمع عون؟ وكم عدد النقاط التي حصل عليها كل مساهم؟
+
+English:
+
+Who are the most active contributors in the Awn community, and how many points has each contributor earned?
+
+############################################################################
+
+
+"Which incidents currently require the most urgent attention, and why?"
+"Explain the AwnEye and AwnAI assessment of the latest reported incident. What did the AI identify, and what action was recommended?"
+"Which incidents are still awaiting Response Officer action?"
+Question	What it demonstrates
+"""Are there recurring environmental issues in any particular area?"""	Geographic intelligence
+"""Summarize the most recent environmental reports."""	Database retrieval and summarization
+"""How can we improve environmental reporting participation?"""	Strategic recommendations  "Habib, give me an overview of environmental activity across Awn."
+  "Explain the latest incident and summarize its AI assessment."
+ "Which incidents require attention from our Response Officers?"
+"Who are our top community contributors?"
+
+
+############################################################################
+
+
+1. How many incidents are Submitted, Active and Resolved?
+2. Which incidents require the most urgent attention?
+3. Explain the AwnEye and AwnAI assessment of the latest incident.
+4. Which incidents are awaiting Response Officer action?
+5. Who are the top contributors and how many points have they earned?
+6. Are there recurring environmental issues in Liwa?
+
+############################################################################
+
+
+1. Operational awareness
+Must demonstrate
+
+Question:
+
+"Give me an overview of the current environmental incidents in Awn. How many are submitted, active and resolved?"
+
+Demonstrates: Live database awareness and operational reporting.
+
+2. Incident investigation
+
+"Which incidents currently require the most urgent attention, and why?"
+
+Demonstrates: Incident prioritization and contextual reasoning.
+
+3. AI assessment interpretation
+
+"Explain the AwnEye and AwnAI assessment of the latest reported incident. What did the AI identify, and what action was recommended?"
+
+Demonstrates: Understanding of AI assessment records.
+
+4. Response coordination
+
+"Which incidents are still awaiting Response Officer action?"
+
+Demonstrates: Operational workflow awareness.
+
+5. Community engagement
+
+"Who are the top contributors in the Awn community, and how many points have they earned?"
+
+Demonstrates: Rewards and leaderboard awareness.
+
+2. More impressive questions
+Use these if Habib handles the initial questions reliably.
+Question	What it demonstrates
+"""Are there recurring environmental issues in any particular area?"""	Geographic intelligence
+"""Summarize the most recent environmental reports."""	Database retrieval and summarization
+"""What should an officer consider before resolving a high-risk incident?"""	Operational guidance
+"""What is the difference between submitted, under review and resolved incidents?"""	Workflow understanding
+"""How can we improve environmental reporting participation?"""	Strategic recommendations
+3. My recommended live demo sequence
+For a short hackathon video, I would record these four interactions:
+1. Start with the big picture
+   
+   "Habib, give me an overview of environmental activity across Awn."
+2. Move to a specific incident
+   
+   "Explain the latest incident and summarize its AI assessment."
+3. Demonstrate operational intelligence
+   
+   "Which incidents require attention from our Response Officers?"
+4. Finish with community impact
+   
+   "Who are our top community contributors?"
+4. One important demo tip
+Before recording, make sure:
+- You have several realistic incident records.
+- At least one incident is resolved.
+- At least one incident is awaiting action.
+- AwnEye and AwnAI assessments are available.
+- The leaderboard has meaningful entries.

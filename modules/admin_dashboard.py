@@ -4,8 +4,13 @@ import pandas as pd
 import pydeck as pdk
 
 from datetime import date, datetime, timedelta
-
-from database import get_connection
+from database import (
+    get_connection,
+    get_incident_flags,
+    review_incident_flag,
+    reverse_points_transaction,
+    get_leaderboard
+)
 from auth import set_user_role
 from modules.ui import (
     show_header,
@@ -439,7 +444,8 @@ def show_admin_dashboard():
             "Incident Trends",
             "Risk & AI Insights",
             "Response Performance",
-            "User Management"
+            "User Management",
+            "Rewards & Integrity"
         ],
         "admin_navigation"
     )
@@ -473,6 +479,11 @@ def show_admin_dashboard():
         "User Management": (
             "Platform Administration",
             "Manage registered users, platform access and assigned roles."
+        ),
+        "Rewards & Integrity": (
+            "Rewards & Platform Integrity",
+            "Monitor community rewards, investigate suspicious reports "
+            "and maintain the integrity of the points system."
         )
     }
 
@@ -1344,3 +1355,360 @@ def show_admin_dashboard():
             )
 
             del st.session_state["role_update_message"]
+
+    # --------------------------------------------------
+    # 7. REWARDS & PLATFORM INTEGRITY
+    # --------------------------------------------------
+
+    elif page == "Rewards & Integrity":
+
+        admin_id = st.session_state.user["user_id"]
+
+        # --------------------------------------------------
+        # COMMUNITY LEADERBOARD
+        # --------------------------------------------------
+
+        show_admin_section(
+            "Community Leaderboard",
+            "Recognize users contributing to environmental reporting."
+        )
+
+        leaderboard = get_leaderboard(20)
+
+        if leaderboard:
+
+            leaderboard_df = pd.DataFrame(
+                [dict(row) for row in leaderboard]
+            )
+
+            leaderboard_df.insert(
+                0,
+                "Rank",
+                range(1, len(leaderboard_df) + 1)
+            )
+
+            leaderboard_df = leaderboard_df.rename(
+                columns={
+                    "name": "Contributor",
+                    "points": "Points",
+                    "reports": "Reports",
+                    "verified_reports": "Verified Reports"
+                }
+            )
+
+            display_columns = [
+                "Rank",
+                "Contributor",
+                "Points",
+                "Reports",
+                "Verified Reports"
+            ]
+
+            st.dataframe(
+                leaderboard_df[display_columns],
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+            st.info("No community reward activity is available yet.")
+
+        st.divider()
+
+        # --------------------------------------------------
+        # INCIDENT FLAGS
+        # --------------------------------------------------
+
+        show_admin_section(
+            "Incident Integrity Review",
+            "Investigate reports flagged by the platform's duplicate "
+            "and suspicious activity checks."
+        )
+
+        open_flags = [
+            dict(flag)
+            for flag in get_incident_flags(status="Open")
+        ]
+
+        if open_flags:
+
+            st.warning(
+                f"{len(open_flags)} incident flag(s) require review."
+            )
+
+            selected_flag = st.selectbox(
+                "Select a flagged report",
+                open_flags,
+                format_func=lambda flag: (
+                    f"Flag #{flag['flag_id']} | "
+                    f"Incident #{flag['incident_id']} | "
+                    f"{flag['flag_type']}"
+                ),
+                key="admin_selected_flag"
+            )
+
+            with st.container(border=True):
+
+                st.markdown(
+                    f"**Flag #{selected_flag['flag_id']}**"
+                )
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    st.write(
+                        f"**Incident:** "
+                        f"#{selected_flag['incident_id']}"
+                    )
+                    st.write(
+                        f"**Flag Type:** "
+                        f"{selected_flag['flag_type']}"
+                    )
+
+                with col2:
+                    st.write(
+                        f"**Related Incident:** "
+                        f"{selected_flag['related_incident_id'] or 'N/A'}"
+                    )
+                    st.write(
+                        f"**Reporter:** "
+                        f"{selected_flag['reporter_name'] or 'Unknown'}"
+                    )
+
+                st.write(
+                    f"**Description:** "
+                    f"{selected_flag['description'] or 'No details available'}"
+                )
+
+                st.caption(
+                    f"Flag created: {selected_flag['created_at']}"
+                )
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+
+                    if st.button(
+                        "Mark as Reviewed",
+                        key=f"review_flag_{selected_flag['flag_id']}",
+                        use_container_width=True
+                    ):
+
+                        success = review_incident_flag(
+                            selected_flag["flag_id"],
+                            admin_id,
+                            "Reviewed"
+                        )
+
+                        if success:
+                            st.success("Flag marked as reviewed.")
+                            st.rerun()
+                        else:
+                            st.error("Unable to update this flag.")
+
+                with col2:
+
+                    if st.button(
+                        "Mark as False Positive",
+                        key=f"false_flag_{selected_flag['flag_id']}",
+                        use_container_width=True
+                    ):
+
+                        success = review_incident_flag(
+                            selected_flag["flag_id"],
+                            admin_id,
+                            "False Positive"
+                        )
+
+                        if success:
+                            st.success("Flag marked as a false positive.")
+                            st.rerun()
+                        else:
+                            st.error("Unable to update this flag.")
+
+        else:
+            st.success("No open incident flags require review.")
+
+        st.divider()
+
+        # --------------------------------------------------
+        # POINTS MANAGEMENT
+        # --------------------------------------------------
+
+        show_admin_section(
+            "Points Management",
+            "Review points awarded to contributors and reverse "
+            "incorrect transactions when necessary."
+        )
+
+        with get_connection() as conn:
+
+            transactions = conn.execute(
+                """
+                SELECT
+                    pl.transaction_id,
+                    pl.user_id,
+                    u.name AS contributor,
+                    pl.incident_id,
+                    pl.points,
+                    pl.reward_type,
+                    pl.reason,
+                    pl.created_at
+                FROM points_ledger pl
+                JOIN users u
+                    ON pl.user_id = u.user_id
+                WHERE pl.points > 0
+                    AND pl.reward_type != 'reversal'
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM points_ledger reversal
+                        WHERE reversal.reversal_of_transaction_id =
+                            pl.transaction_id
+                    )
+                ORDER BY pl.created_at DESC
+                """
+            ).fetchall()
+            transactions = [
+                dict(transaction)
+                for transaction in transactions
+            ]
+
+        if transactions:
+
+            selected_transaction = st.selectbox(
+                "Select a points transaction to reverse",
+                transactions,
+                format_func=lambda transaction: (
+                    f"Transaction #{transaction['transaction_id']} | "
+                    f"{transaction['contributor']} | "
+                    f"Incident #{transaction['incident_id']} | "
+                    f"+{transaction['points']} points"
+                ),
+                key="admin_selected_transaction"
+            )
+
+            with st.container(border=True):
+
+                st.write(
+                    f"**Contributor:** "
+                    f"{selected_transaction['contributor']}"
+                )
+
+                st.write(
+                    f"**Incident:** "
+                    f"#{selected_transaction['incident_id']}"
+                )
+
+                st.write(
+                    f"**Reward Type:** "
+                    f"{selected_transaction['reward_type']}"
+                )
+
+                st.write(
+                    f"**Points Awarded:** "
+                    f"+{selected_transaction['points']}"
+                )
+
+                st.write(
+                    f"**Reason:** "
+                    f"{selected_transaction['reason']}"
+                )
+
+                st.caption(
+                    f"Transaction date: "
+                    f"{selected_transaction['created_at']}"
+                )
+
+                reversal_reason = st.text_area(
+                    "Reason for reversal",
+                    key="admin_reversal_reason"
+                )
+
+                if st.button(
+                    "Reverse Points",
+                    type="secondary",
+                    key="admin_reverse_points"
+                ):
+
+                    if not reversal_reason.strip():
+
+                        st.error(
+                            "Please provide a reason for reversing points."
+                        )
+
+                    else:
+
+                        success, message = reverse_points_transaction(
+                            selected_transaction["transaction_id"],
+                            admin_id,
+                            reversal_reason.strip()
+                        )
+
+                        if success:
+                            st.success(message)
+                            st.rerun()
+                        else:
+                            st.error(message)
+
+        else:
+            st.info("There are no eligible points transactions to reverse.")
+
+        st.divider()
+
+        # --------------------------------------------------
+        # REWARDS AUDIT TRAIL
+        # --------------------------------------------------
+
+        show_admin_section(
+            "Rewards Audit Trail",
+            "A record of all points awards and reversals."
+        )
+
+        with get_connection() as conn:
+
+            audit_records = conn.execute(
+                """
+                SELECT
+                    pl.transaction_id,
+                    u.name AS contributor,
+                    pl.incident_id,
+                    pl.points,
+                    pl.reward_type,
+                    pl.reason,
+                    pl.reversal_of_transaction_id,
+                    pl.created_at
+                FROM points_ledger pl
+                JOIN users u
+                    ON pl.user_id = u.user_id
+                ORDER BY pl.created_at DESC
+                LIMIT 200
+                """
+            ).fetchall()
+
+        if audit_records:
+
+            audit_df = pd.DataFrame(
+                [dict(row) for row in audit_records]
+            )
+
+            audit_df = audit_df.rename(
+                columns={
+                    "transaction_id": "Transaction ID",
+                    "contributor": "Contributor",
+                    "incident_id": "Incident ID",
+                    "points": "Points",
+                    "reward_type": "Reward Type",
+                    "reason": "Reason",
+                    "reversal_of_transaction_id": "Reversal Of",
+                    "created_at": "Date"
+                }
+            )
+
+            st.dataframe(
+                audit_df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+            st.info("No reward transactions have been recorded.")

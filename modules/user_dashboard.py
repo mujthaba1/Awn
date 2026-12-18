@@ -10,7 +10,12 @@ from database import (
     get_connection,
     save_ai_assessment,
     save_llm_assessment,
-    create_incident
+    create_incident,
+    register_incident_flags,
+    award_incident_points,
+    get_user_rewards_summary,
+    get_leaderboard,
+    get_incident_points
 )
 
 from modules.date_utils import format_display_date
@@ -151,10 +156,24 @@ def show_user_dashboard():
             (user["user_id"],)
         ).fetchone()
 
-    col1, col2 = st.columns(2)
+        rewards = get_user_rewards_summary(user["user_id"])
 
-    col1.metric("Your Points", current_user["points"])
-    col2.metric("Incidents Submitted", report_count)
+        with get_connection() as conn:
+            verified_count = conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM incidents
+                WHERE user_id = ?
+                AND is_verified = 1
+                """,
+                (user["user_id"],)
+            ).fetchone()[0]
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric("Your Points", current_user["points"])
+        col2.metric("Incidents Submitted", report_count)
+        col3.metric("Verified Reports", verified_count)
 
     st.divider()
 
@@ -527,6 +546,14 @@ def show_user_dashboard():
                             affected_area=affected_area,
                             affected_area_unit=affected_area_unit
                         )
+                        
+                        # Check for suspicious or repeated submissions.
+                        # Flags do not prevent incident submission.
+                        incident_flags = register_incident_flags(
+                            incident_id=incident_id,
+                            image_path=image_path
+                        )
+                        
                         progress_bar = st.progress(0, text="Saving incident...")
 
                         progress_bar.progress(
@@ -558,6 +585,16 @@ def show_user_dashboard():
                                 analysis=ai_analysis
                             )
 
+                            # Award the initial 100 points only if
+                            # AwnEye qualifies the report and no open
+                            # suspicious-activity flags remain.
+                            points_awarded, points_message = (
+                                award_incident_points(
+                                    incident_id=incident_id,
+                                    reward_type="submission"
+                                )
+                            )
+
                             progress_bar.progress(
                                 65,
                                 text="Image analysis completed. Preparing environmental assessment..."
@@ -578,9 +615,19 @@ def show_user_dashboard():
                                 text="AI assessment completed!"
                             )
 
-                        st.session_state[message_key] = (
-                            "Incident submitted successfully!"
-                        )
+                        if points_awarded:
+                            submission_message = (
+                                "Incident submitted successfully! "
+                                "+100 points earned."
+                            )
+                        else:
+                            submission_message = (
+                                "Incident submitted successfully! "
+                                "Points are pending qualification or review."
+                            )
+
+                        st.session_state[message_key] = submission_message
+
 
                         st.session_state.incident_form_version = (
                             version + 1
@@ -628,26 +675,31 @@ def show_user_dashboard():
             reports = conn.execute(
                 """
                 SELECT
-                    incident_id,
-                    category,
-                    description,
-                    risk_level,
-                    status,
-                    image_path,
-                    area,
-                    location_description,
-                    landmark,
-                    waste_type,
-                    estimated_quantity,
-                    quantity_unit,
-                    affected_area,
-                    affected_area_unit,
-                    latitude,
-                    longitude,
-                    created_at
-                FROM incidents
-                WHERE user_id = ?
-                ORDER BY created_at DESC
+                    i.incident_id,
+                    i.category,
+                    i.description,
+                    i.risk_level,
+                    i.status,
+                    i.image_path,
+                    i.area,
+                    i.location_description,
+                    i.landmark,
+                    i.waste_type,
+                    i.estimated_quantity,
+                    i.quantity_unit,
+                    i.affected_area,
+                    i.affected_area_unit,
+                    i.latitude,
+                    i.longitude,
+                    i.created_at,
+                    i.is_verified,
+                    COALESCE(SUM(pl.points), 0) AS incident_points
+                FROM incidents i
+                LEFT JOIN points_ledger pl
+                    ON pl.incident_id = i.incident_id
+                WHERE i.user_id = ?
+                GROUP BY i.incident_id
+                ORDER BY i.created_at DESC
                 """,
                 (user["user_id"],)
             ).fetchall()
@@ -692,7 +744,15 @@ def show_user_dashboard():
                         )
 
                         st.write(f"Status: {incident['status']}")
+                        st.write(
+                            f"Points earned: {incident['incident_points']}"
+                        )
 
+                        if incident["is_verified"]:
+                            st.success("Verified by Response Officer")
+                        else:
+                            st.caption("Awaiting officer verification")
+                            
                         if st.button(
                             "View Details",
                             key=f"view_incident_{incident['incident_id']}",
@@ -711,6 +771,61 @@ def show_user_dashboard():
     elif page == "Leaderboard":
 
         st.subheader("Community Leaderboard")
-        st.info(
-            "The community leaderboard will be introduced soon."
-        )
+
+        leaderboard = get_leaderboard(20)
+
+        if not leaderboard:
+            st.info("No community contributions have been recorded yet.")
+
+        else:
+            st.caption(
+                "Recognising community members helping keep Al Dhafra clean."
+            )
+
+            leaderboard_data = []
+
+            for rank, member in enumerate(leaderboard, start=1):
+                leaderboard_data.append({
+                    "Rank": rank,
+                    "Contributor": member["name"],
+                    "Points": member["points"],
+                    "Reports": member["reports"],
+                    "Verified Reports": member["verified_reports"],
+                })
+
+            st.dataframe(
+                leaderboard_data,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            with get_connection() as conn:
+                user_rank = conn.execute(
+                    """
+                    WITH rankings AS (
+                        SELECT
+                            u.user_id,
+                            ROW_NUMBER() OVER (
+                                ORDER BY
+                                    u.points DESC,
+                                    COUNT(DISTINCT CASE
+                                        WHEN i.is_verified = 1
+                                        THEN i.incident_id
+                                    END) DESC,
+                                    COUNT(DISTINCT i.incident_id) DESC,
+                                    u.name ASC
+                            ) AS rank
+                        FROM users u
+                        LEFT JOIN incidents i ON i.user_id = u.user_id
+                        WHERE u.role = 'user'
+                        GROUP BY u.user_id, u.name, u.points
+                    )
+                    SELECT rank
+                    FROM rankings
+                    WHERE user_id = ?
+                    """,
+                    (user["user_id"],)
+                ).fetchone()
+
+            if user_rank:
+                st.metric("Your Current Rank", user_rank["rank"])

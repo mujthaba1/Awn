@@ -14,6 +14,8 @@ from database import (
     get_ai_assessment,
     get_llm_assessment,
     get_incident_updates,
+    award_incident_points,
+    get_incident_verification
 )
 
 from modules.date_utils import (
@@ -683,6 +685,70 @@ def show_handler_dashboard():
             )
 
             current_status = selected_incident["status"]
+
+            # --------------------------------------------------
+            # EXPLICIT INCIDENT VERIFICATION AND REWARD
+            # --------------------------------------------------
+
+            st.markdown("### Incident Verification")
+
+            verification = get_incident_verification(incident_id)
+
+            if verification and verification["is_verified"]:
+
+                st.success(
+                    "This incident has been verified. "
+                    "The reporter has received the 400-point verification reward."
+                )
+
+                st.caption(
+                    f"Verified by: {verification['verifier_name'] or 'Response Officer'}"
+                )
+
+                st.caption(
+                    f"Verified at: {format_display_datetime(verification['verified_at'])}"
+                )
+
+            elif current_status == "Rejected":
+
+                st.warning(
+                    "Rejected incidents cannot be verified or receive verification points."
+                )
+
+            else:
+
+                st.info(
+                    "Verify this incident only after reviewing the submitted "
+                    "information and completing the necessary human assessment."
+                )
+
+                if st.button(
+                    "Verify Incident (+400 Reporter Points)",
+                    type="primary",
+                    use_container_width=True,
+                    key=f"verify_incident_{incident_id}",
+                ):
+
+                    officer = st.session_state.user
+
+                    try:
+                        awarded, message = award_incident_points(
+                            incident_id=incident_id,
+                            reward_type="verification",
+                            officer_id=officer["user_id"],
+                        )
+
+                        if awarded:
+                            st.success(message)
+                        else:
+                            st.warning(message)
+
+                        st.rerun()
+
+                    except (ValueError, PermissionError) as error:
+                        st.error(str(error))
+
+            st.divider()
 
             current_index = (
                 STATUSES.index(current_status)
